@@ -33,6 +33,7 @@ members = [
     "kcai-data-sampling-images",
     "kcai-data-sampling-job",
     "kcai-data-sampling-lama",
+    "kcai-data-sampling-timeseries",
     "kcai-workspace",
 ]
 overrides = [{ name = "albucore", specifier = "==0.0.24" }]
@@ -1418,6 +1419,7 @@ all = [
     { name = "kcai-data-sampling-images" },
     { name = "kcai-data-sampling-job" },
     { name = "kcai-data-sampling-lama" },
+    { name = "kcai-data-sampling-timeseries" },
     { name = "pandas" },
     { name = "python-pptx" },
     { name = "ultralytics" },
@@ -1440,22 +1442,26 @@ notebooks = [
     { name = "python-pptx" },
     { name = "ultralytics" },
 ]
+timeseries = [
+    { name = "kcai-data-sampling-timeseries" },
+]
 
 [package.metadata]
 requires-dist = [
     { name = "ipykernel", marker = "extra == 'notebooks'" },
-    { name = "kcai-data-sampling", extras = ["albumentation", "fgsm", "images", "job", "lama", "notebooks"], marker = "extra == 'all'", editable = "packages/kcai-data-sampling" },
+    { name = "kcai-data-sampling", extras = ["albumentation", "fgsm", "images", "job", "lama", "notebooks", "timeseries"], marker = "extra == 'all'", editable = "packages/kcai-data-sampling" },
     { name = "kcai-data-sampling-albumentation", marker = "extra == 'albumentation'", editable = "packages/kcai-data-sampling-albumentation" },
     { name = "kcai-data-sampling-core", editable = "packages/kcai-data-sampling-core" },
     { name = "kcai-data-sampling-fgsm", marker = "extra == 'fgsm'", editable = "packages/kcai-data-sampling-fgsm" },
     { name = "kcai-data-sampling-images", marker = "extra == 'images'", editable = "packages/kcai-data-sampling-images" },
     { name = "kcai-data-sampling-job", marker = "extra == 'job'", editable = "packages/kcai-data-sampling-job" },
     { name = "kcai-data-sampling-lama", marker = "extra == 'lama'", editable = "packages/kcai-data-sampling-lama" },
+    { name = "kcai-data-sampling-timeseries", marker = "extra == 'timeseries'", editable = "packages/kcai-data-sampling-timeseries" },
     { name = "pandas", marker = "extra == 'notebooks'", specifier = ">=3.0.6" },
     { name = "python-pptx", marker = "extra == 'notebooks'" },
     { name = "ultralytics", marker = "extra == 'notebooks'" },
 ]
-provides-extras = ["notebooks", "job", "images", "fgsm", "lama", "albumentation", "all"]
+provides-extras = ["notebooks", "job", "images", "fgsm", "lama", "albumentation", "timeseries", "all"]
 
 [[package]]
 name = "kcai-data-sampling-albumentation"
@@ -1556,6 +1562,21 @@ requires-dist = [
 ]
 
 [[package]]
+name = "kcai-data-sampling-timeseries"
+source = { editable = "packages/kcai-data-sampling-timeseries" }
+dependencies = [
+    { name = "kcai-data-sampling-core" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "kcai-data-sampling-core", editable = "packages/kcai-data-sampling-core" },
+    { name = "numpy" },
+]
+
+[[package]]
 name = "kcai-workspace"
 source = { editable = "." }
 dependencies = [
@@ -1563,6 +1584,7 @@ dependencies = [
     { name = "kcai-data-sampling-core" },
     { name = "kcai-data-sampling-images" },
     { name = "kcai-data-sampling-job" },
+    { name = "kcai-data-sampling-timeseries" },
     { name = "pandas" },
     { name = "python-pptx" },
 ]
@@ -1650,6 +1672,7 @@ requires-dist = [
     { name = "kcai-data-sampling-core", editable = "packages/kcai-data-sampling-core" },
     { name = "kcai-data-sampling-images", editable = "packages/kcai-data-sampling-images" },
     { name = "kcai-data-sampling-job", editable = "packages/kcai-data-sampling-job" },
+    { name = "kcai-data-sampling-timeseries", editable = "packages/kcai-data-sampling-timeseries" },
     { name = "pandas", specifier = ">=3.0.6" },
     { name = "python-pptx" },
 ]
@@ -1658,7 +1681,7 @@ requires-dist = [
 benchmark = [
     { name = "kcai-data-sampling", editable = "packages/kcai-data-sampling" },
     { name = "kcai-data-sampling-albumentation", editable = "packages/kcai-data-sampling-albumentation" },
-    { name = "pytest" },
+    { name = "pytest", specifier = "<9.2" },
     { name = "pytest-cov" },
     { name = "pytest-html" },
     { name = "pytest-sugar" },
@@ -1685,7 +1708,7 @@ lint = [{ name = "ruff" }]
 nox = [{ name = "nox-uv" }]
 spell = [{ name = "cspell" }]
 test = [
-    { name = "pytest" },
+    { name = "pytest", specifier = "<9.2" },
     { name = "pytest-cov" },
     { name = "pytest-html" },
     { name = "pytest-sugar" },
@@ -1693,7 +1716,7 @@ test = [
 ]
 test-albumentation = [
     { name = "kcai-data-sampling-albumentation", editable = "packages/kcai-data-sampling-albumentation" },
-    { name = "pytest" },
+    { name = "pytest", specifier = "<9.2" },
     { name = "pytest-cov" },
     { name = "pytest-html" },
     { name = "pytest-sugar" },
@@ -1701,7 +1724,7 @@ test-albumentation = [
 ]
 test-fgsm = [
     { name = "kcai-data-sampling-fgsm", editable = "packages/kcai-data-sampling-fgsm" },
-    { name = "pytest" },
+    { name = "pytest", specifier = "<9.2" },
     { name = "pytest-cov" },
     { name = "pytest-html" },
     { name = "pytest-sugar" },
@@ -1709,7 +1732,7 @@ test-fgsm = [
 ]
 test-lama = [
     { name = "kcai-data-sampling-lama", editable = "packages/kcai-data-sampling-lama" },
-    { name = "pytest" },
+    { name = "pytest", specifier = "<9.2" },
     { name = "pytest-cov" },
     { name = "pytest-html" },
     { name = "pytest-sugar" },
@@ -3622,7 +3645,7 @@ wheels = [
 
 [[package]]
 name = "pytest"
-version = "9.2.0"
+version = "9.1.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "colorama", marker = "sys_platform == 'win32'" },
@@ -3631,9 +3654,9 @@ dependencies = [
     { name = "pluggy" },
     { name = "pygments" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/79/42/bb4641652e58dedeac2ec51abc1f8cae4fee4ec63899a0999016229a0f2a/pytest-9.2.0.tar.gz", hash = "sha256:97c4f3b1f3c7414aa36465e09b8220f1d03627993bd51b1282e193753c80557b", size = 1797555, upload-time = "2026-10-27T21:30:20.728Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e4/47/b9efed96c114afcfa3c9d3fe98a76a1d14c74a9e266d397cf6eb64be5e01/pytest-9.1.1.tar.gz", hash = "sha256:1088fbde8f2b49d95a549a195707afa7a76a3ce9bcadc26b6d71f0ffda5fe313", size = 1636369, upload-time = "2026-06-19T10:58:32.857Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/51/39/1f5d8c8877a0fa327db959c19341d4be61660de1ab6b7391f9eb805bcd67/pytest-9.2.0-py3-none-any.whl", hash = "sha256:07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588", size = 411776, upload-time = "2026-10-27T21:30:19.131Z" },
+    { url = "https://files.pythonhosted.org/packages/24/25/1de2678b631f5a49215c6c96fff41ba892b0a34df68d6d80292b1b48aa7f/pytest-9.1.1-py3-none-any.whl", hash = "sha256:37a86b45efb9a47a61a36449063e8e18d0cab3161329fc099eb21783169c4f0c", size = 386536, upload-time = "2026-06-19T10:58:31.347Z" },
 ]
 
 [[package]]
