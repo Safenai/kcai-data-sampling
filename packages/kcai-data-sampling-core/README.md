@@ -48,6 +48,34 @@ collapsing small values. `round: n` rounds them to `n` decimals instead. A
 parameter's bounds are checked on the whole sweep: its range, or every listed
 value.
 
+## Required properties
+
+A datatype package can make its methods declare **properties** (a
+`Properties` schema on the base class its methods share; each method fills
+`properties`). Core defines none: the time-series package, for instance,
+declares `window_consistent` and `domain`. The registry refuses a method whose
+declaration does not pass its package's schema, and every ledger row records
+the declared values in its `properties` column (not part of the output `id`).
+
+`operations.requires` lists the property values every transformation of the
+job must declare:
+
+```yaml
+operations:
+  requires:
+    properties:
+      window_consistent: true
+  transformations: [...]
+```
+
+The check runs when the configuration is loaded, before anything runs. A
+property must be declared by an installed package, and its value must have the
+property's type (`true`, not `"true"`). A transformation that does not meet
+the requirement refuses the configuration, with one line per transformation
+and the reason; a method whose package does not declare the property cannot
+guarantee it, so it is refused too. A requirement is not negotiable: there is
+no option to run without it. Without `requires`, nothing is checked.
+
 ## Install
 
 ```bash

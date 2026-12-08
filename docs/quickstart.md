@@ -177,6 +177,14 @@ stays free of their dependencies. Each has its own umbrella extra:
   One-week windows of the oil temperature are cut from the two transformers,
   and each output is written as a `.npy` file (`payload_format: npy`).
 
+  Each time-series method declares whether windows transformed separately stay
+  continuous with each other (`window_consistent`), and the ledger records it.
+  To make it a condition of the run, add `requires: {properties:
+  {window_consistent: true}}` to `operations`: a configuration with a method
+  that does not meet it is refused before anything runs. See the
+  [time-series package page](packages/kcai-data-sampling-timeseries.md) and
+  the [core package page](packages/kcai-data-sampling-core.md).
+
   A demo of two use cases, forecasting and anomaly detection, on the same data:
 
   ```bash

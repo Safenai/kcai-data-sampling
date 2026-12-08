@@ -148,6 +148,35 @@ operations:
 Listed transformations are applied **independently** to the same source window,
 not chained.
 
+### Requiring window consistency
+
+When windows transformed separately must stay continuous with each other (to
+stitch them back into a series, or to feed consecutive windows to a
+forecaster), require it in the configuration:
+
+```yaml
+operations:
+  requires:
+    properties:
+      window_consistent: true
+  transformations:
+    - name: recalibration
+      type: level_shift
+      offset: 0.5
+```
+
+The configuration is refused at load if a transformation is not
+window-consistent; today only `level_shift` is (see the list above). The
+refusal names each such transformation:
+
+```text
+transformations that do not meet operations.requires:
+  - ramp (drift): window_consistent is False, required True
+```
+
+`domain` can be required the same way (`domain: time`). See the core package
+for how requirements are checked.
+
 ## Demo on real data (ETT)
 
 [ETT](https://github.com/zhouhaoyi/ETDataset) (*Electricity Transformer
