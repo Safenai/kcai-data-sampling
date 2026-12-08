@@ -38,6 +38,18 @@ class _Silent(Transformation):
     algorithm = "silent"
 
 
+class _Modal(Transformation):
+    """Window-consistent only in ``series`` mode."""
+
+    algorithm = "modal"
+    Properties = _Vocabulary
+    properties = {"window_consistent": False}
+
+    @classmethod
+    def property_values(cls, params):
+        return {"window_consistent": params.get("mode") == "series"}
+
+
 def test_an_empty_block_requires_nothing() -> None:
     """No property listed: nothing is required."""
     assert RequirementsConfig().properties == {}
@@ -66,16 +78,23 @@ def test_a_value_of_the_wrong_type_is_refused() -> None:
 def test_unmet_names_each_failing_transformation_and_why() -> None:
     """A wrong value and a missing declaration both fail; a match passes."""
     requirements = RequirementsConfig.model_validate({"properties": {"window_consistent": True}})
-    unmet = requirements.unmet([("a", _Consistent), ("b", _Inconsistent), ("c", _Silent)])
+    unmet = requirements.unmet([("a", _Consistent, {}), ("b", _Inconsistent, {}), ("c", _Silent, {})])
     assert unmet == [
         "b (inconsistent): window_consistent is False, required True",
         "c (silent): does not declare 'window_consistent'",
     ]
 
 
+def test_unmet_uses_each_transformation_parameters() -> None:
+    """The same algorithm meets the requirement in one mode and not in the other."""
+    requirements = RequirementsConfig.model_validate({"properties": {"window_consistent": True}})
+    unmet = requirements.unmet([("w", _Modal, {"mode": "window"}), ("s", _Modal, {"mode": "series"})])
+    assert unmet == ["w (modal): window_consistent is False, required True"]
+
+
 def test_unmet_is_empty_without_requirements() -> None:
     """No required property: every transformation meets the requirements."""
-    assert RequirementsConfig().unmet([("b", _Inconsistent), ("c", _Silent)]) == []
+    assert RequirementsConfig().unmet([("b", _Inconsistent, {}), ("c", _Silent, {})]) == []
 
 
 def _operations(transformations: list[dict[str, Any]], requires: dict[str, Any] | None) -> dict[str, Any]:

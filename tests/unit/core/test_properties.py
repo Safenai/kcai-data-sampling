@@ -2,8 +2,10 @@
 
 Core defines the mechanism only: a datatype package sets the ``Properties``
 schema, its algorithms set the ``properties`` values, and
-``declared_properties`` validates them without any configuration. The validated
-properties are frozen on every output row, outside the output id.
+``declared_properties`` validates them without any configuration. A package
+can make them depend on the parameters (``property_values``);
+``properties_for`` validates the values of a configured transformation, and
+those are frozen on every output row, outside the output id.
 """
 
 from dataclasses import replace
@@ -127,3 +129,59 @@ def test_properties_are_on_the_row_but_not_in_the_id() -> None:
     assert declared.id == plain.id
     assert declared.row()["properties"] == {"consistent": True}
     assert output_identity(declared.row()) == declared.id
+
+
+class _ModeConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["window", "series"] = "window"
+
+
+class _Modal(_PackageBase):
+    """Consistent only in ``series`` mode; the class-level value is the default mode's."""
+
+    algorithm = "modal"
+    Config = _ModeConfig
+    properties = {"consistent": False}
+
+    @classmethod
+    def property_values(cls, params):
+        return {"consistent": params["mode"] == "series"}
+
+
+def test_properties_default_to_the_class_declaration_whatever_the_parameters() -> None:
+    """Without an override, ``properties_for`` is the class-level declaration."""
+
+    class Fixed(_PackageBase):
+        algorithm = "fixed"
+        properties = {"consistent": True}
+
+    assert Fixed.properties_for({"anything": 1}) == {"consistent": True, "domain": "time"}
+
+
+def test_properties_can_depend_on_a_parameter() -> None:
+    """``property_values`` gives each configured transformation its own values."""
+    assert _Modal.declared_properties() == {"consistent": False, "domain": "time"}
+    assert _Modal.properties_for({"mode": "window"}) == {"consistent": False, "domain": "time"}
+    assert _Modal.properties_for({"mode": "series"}) == {"consistent": True, "domain": "time"}
+
+
+def test_describe_records_the_properties_of_the_configured_parameters() -> None:
+    """The ledger row carries the values for the transformation's own parameters."""
+    assert _Modal({"mode": "series"}).describe()["properties"]["consistent"] is True
+    assert _Modal({}).describe()["properties"]["consistent"] is False
+
+
+def test_parameter_dependent_values_are_still_validated() -> None:
+    """An override cannot escape the schema."""
+
+    class Broken(_PackageBase):
+        algorithm = "broken"
+        properties = {"consistent": False}
+
+        @classmethod
+        def property_values(cls, params):
+            return {"consistent": "sometimes"}
+
+    with pytest.raises(ValueError, match="broken: invalid properties"):
+        Broken.properties_for({})

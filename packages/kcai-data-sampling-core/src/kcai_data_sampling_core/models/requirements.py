@@ -1,8 +1,9 @@
 """What the user requires of the transformations, checked before anything runs.
 
 The user states required property values (``requires.properties``) in the
-``operations`` block; each transformation's declared properties
-(:meth:`Transformation.declared_properties`) either meet them or not. Core
+``operations`` block; each configured transformation's properties
+(:meth:`Transformation.properties_for`, for its own parameters) either meet
+them or not. Core
 carries no vocabulary: a required property is valid when at least one
 registered package schema (``Transformation.Properties``) declares it, and its
 value must pass that schema's field type.
@@ -82,23 +83,24 @@ class RequirementsConfig(BaseModel):
                 raise ValueError(f"property {name!r}: invalid required value {required!r}: {'; '.join(errors)}")
         return value
 
-    def unmet(self, transformations: list[tuple[str, type[Transformation]]]) -> list[str]:
+    def unmet(self, transformations: list[tuple[str, type[Transformation], dict[str, Any]]]) -> list[str]:
         """List the transformations that do not meet the required properties.
 
         A transformation whose package does not declare a required property
         cannot guarantee it, so it does not meet it.
 
         Args:
-            transformations: ``(name, algorithm class)`` per configured
-                transformation, in config order.
+            transformations: ``(name, algorithm class, parameters)`` per
+                configured transformation, in config order; the properties
+                are the ones the algorithm gives for those parameters.
 
         Returns:
             One readable line per unmet transformation, naming each failed
             property; empty when every transformation meets them.
         """
         lines = []
-        for name, algorithm in transformations:
-            declared = algorithm.declared_properties()
+        for name, algorithm, params in transformations:
+            declared = algorithm.properties_for(params)
             reasons = []
             for prop, required in self.properties.items():
                 if prop not in declared:

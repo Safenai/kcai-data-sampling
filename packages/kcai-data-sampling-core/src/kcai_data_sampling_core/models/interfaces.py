@@ -94,8 +94,9 @@ class SamplingInterfaceConfig(BaseModel):
     def _requirements_met(self) -> Self:
         """Refuse the configuration when a transformation does not meet ``requires``.
 
-        Checked per configured entry, before any sweep expansion: the
-        properties belong to the algorithm, not to its parameter values.
+        Checked per configured entry, before any sweep expansion, with the
+        entry's own parameters: a property may depend on a parameter that
+        cannot be swept (see :meth:`Transformation.property_values`).
 
         Returns:
             The configuration, unchanged.
@@ -106,11 +107,19 @@ class SamplingInterfaceConfig(BaseModel):
         """
         if self.requires is None:
             return self
+        from kcai_data_sampling_core.api.transformation import JOB_KEYS
         from kcai_data_sampling_core.utils.registry import get_transformations_registry
 
         registry = get_transformations_registry()
         unmet = self.requires.unmet(
-            [(entry.name or entry.type, registry[entry.type]) for entry in self.transformations]
+            [
+                (
+                    entry.name or entry.type,
+                    registry[entry.type],
+                    {k: v for k, v in entry.model_dump().items() if k not in JOB_KEYS},
+                )
+                for entry in self.transformations
+            ]
         )
         if unmet:
             raise ValueError(
