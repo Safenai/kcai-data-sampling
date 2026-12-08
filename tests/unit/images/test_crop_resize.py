@@ -87,6 +87,7 @@ def test_crop_is_not_reversible(synthetic_batch) -> None:
         "family": "procedural",
         "arity": "unary",
         "reversible": False,
+        "properties": {},
         "params": {"fraction": 0.5, "top": 0, "left": 0},
         "seed": None,
         "tool_model": None,

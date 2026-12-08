@@ -63,6 +63,7 @@ def test_declaration() -> None:
         "family": "procedural",
         "arity": "unary",
         "reversible": False,
+        "properties": {},
         "params": {"slope": 0.1},
         "seed": None,
         "tool_model": None,

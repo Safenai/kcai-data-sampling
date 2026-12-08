@@ -91,8 +91,8 @@ The job writes a metadata-only ledger and content-addressed payload images:
 
 - `examples/outputs/comma10k/ledger.parquet` — one row per generated sample;
   the generator columns are `selection`, `dataloader`, `parent_id`, `id`,
-  `algorithm`, `family`, `arity`, `reversible`, `params`, `seed`,
-  `tool_model`, `target_model`, `artifact`.
+  `algorithm`, `family`, `arity`, `reversible`, `properties`, `params`,
+  `seed`, `tool_model`, `target_model`, `artifact`.
 - `examples/outputs/comma10k/payloads/` — one PNG per `artifact` entry.
 
 Inspect the ledger with pyarrow (no pandas needed):

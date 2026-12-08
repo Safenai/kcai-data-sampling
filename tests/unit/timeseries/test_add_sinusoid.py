@@ -65,6 +65,7 @@ def test_declaration_and_default_phase() -> None:
         "family": "procedural",
         "arity": "unary",
         "reversible": False,
+        "properties": {},
         "params": {"frequency": 0.1, "amplitude": 1.0, "phase": 0.0},
         "seed": None,
         "tool_model": None,

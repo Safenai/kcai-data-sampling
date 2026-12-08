@@ -2,12 +2,16 @@
 
 Core defines the mechanism only: a datatype package sets the ``Properties``
 schema, its algorithms set the ``properties`` values, and
-``declared_properties`` validates them without any configuration.
+``declared_properties`` validates them without any configuration. The validated
+properties are frozen on every output row, outside the output id.
 """
 
+from dataclasses import replace
 from typing import Literal
 
+from kcai_data_sampling_core.api.output import Output, output_identity
 from kcai_data_sampling_core.api.transformation import Transformation
+import numpy as np
 from pydantic import BaseModel, ConfigDict
 import pytest
 
@@ -88,3 +92,38 @@ def test_wrong_value_is_refused() -> None:
 
     with pytest.raises(ValueError, match="wrong: invalid properties"):
         Wrong.declared_properties()
+
+
+def test_describe_carries_the_validated_properties() -> None:
+    """The declaration every output row carries includes the properties."""
+
+    class Good(_PackageBase):
+        algorithm = "good"
+        properties = {"consistent": False, "domain": "frequency"}
+
+    assert Good().describe()["properties"] == {"consistent": False, "domain": "frequency"}
+
+
+def test_properties_are_on_the_row_but_not_in_the_id() -> None:
+    """Two outputs differing only by their properties share one id.
+
+    The row still carries the properties, and the id stays re-derivable from
+    the full row.
+    """
+    plain = Output(
+        x=np.zeros(3),
+        parent_id="p",
+        algorithm="a",
+        family="procedural",
+        arity="unary",
+        reversible=False,
+        properties={},
+        params={},
+        seed=None,
+        tool_model=None,
+        target_model=None,
+    )
+    declared = replace(plain, properties={"consistent": True})
+    assert declared.id == plain.id
+    assert declared.row()["properties"] == {"consistent": True}
+    assert output_identity(declared.row()) == declared.id

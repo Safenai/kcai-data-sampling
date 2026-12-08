@@ -1,6 +1,6 @@
 """The metadata-only ledger columns of a job run.
 
-One row per output: the 13 generator columns are always present and always
+One row per output: the 14 generator columns are always present and always
 fixed in shape (deterministic ⇒ ``seed is None``; ``params`` a sorted JSON
 string; ``artifact`` the content-addressed payload name), plus any pass-through
 source columns selected by ``include``/``exclude`` — with ``exclude`` winning
@@ -19,7 +19,7 @@ from kcai_data_sampling_job.outputwriter.api.images import ImagesOutputWriter
 from kcai_data_sampling_job.outputwriter.api.parquet import ParquetOutputWriter
 import pyarrow.parquet as pq
 
-#: The 13 generator columns, in the order the job emits them.
+#: The 14 generator columns, in the order the job emits them.
 assert GENERATOR_COLUMNS == (
     "selection",
     "dataloader",
@@ -29,6 +29,7 @@ assert GENERATOR_COLUMNS == (
     "family",
     "arity",
     "reversible",
+    "properties",
     "params",
     "seed",
     "tool_model",
@@ -74,8 +75,8 @@ def _run(tmp_path, data_path, *, include=None, exclude=None, write_samples=True)
     return summary, table
 
 
-def test_metadata_only_ledger_carries_the_thirteen_generator_columns(raw_bytes_data, tmp_path) -> None:
-    """A plain run writes exactly the 13 generator columns — no pixels, no extras.
+def test_metadata_only_ledger_carries_the_fourteen_generator_columns(raw_bytes_data, tmp_path) -> None:
+    """A plain run writes exactly the 14 generator columns — no pixels, no extras.
 
     With no ``include``/``exclude`` nothing passes through, so the ledger is
     metadata-only: 8 samples x 2 algorithms = 16 rows and not a single source
@@ -91,8 +92,10 @@ def test_generator_columns_hold_the_row_facts(raw_bytes_data, tmp_path) -> None:
     """The generator columns encode each output's identity and declarations.
 
     Row-by-row: ``parent_id`` is a source sample, ``seed`` records ``None``
-    for deterministic algorithms, ``params`` is the resolved, sorted JSON, and
-    every output is declared ``procedural``/``unary`` with no model behind it.
+    for deterministic algorithms, ``params`` is the resolved, sorted JSON,
+    ``properties`` is an empty JSON object (the images package requires none),
+    and every output is declared ``procedural``/``unary`` with no model behind
+    it.
     """
     _, table = _run(tmp_path, raw_bytes_data)
     assert table.column("selection").to_pylist() == ["synthetic"] * 16
@@ -103,6 +106,7 @@ def test_generator_columns_hold_the_row_facts(raw_bytes_data, tmp_path) -> None:
     assert table.column("family").to_pylist() == ["procedural"] * 16
     assert table.column("arity").to_pylist() == ["unary"] * 16
     assert table.column("reversible").to_pylist() == [True, False] * 8
+    assert table.column("properties").to_pylist() == ["{}"] * 16
     assert table.column("seed").to_pylist() == [None] * 16
     assert table.column("tool_model").to_pylist() == [None] * 16
     assert table.column("target_model").to_pylist() == [None] * 16
@@ -122,7 +126,7 @@ def test_include_passes_the_named_source_columns_through(raw_bytes_data, tmp_pat
     """``include`` appends the selected source columns after the generators.
 
     The requested height/width values survive the round trip into the ledger,
-    beside the 13 generator columns.
+    beside the 14 generator columns.
     """
     _, table = _run(tmp_path, raw_bytes_data, include=["height", "width"])
     assert table.column_names == list(GENERATOR_COLUMNS) + ["height", "width"]

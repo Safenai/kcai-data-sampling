@@ -44,8 +44,9 @@ by the consumers of this engine, in code or across jobs.
 - independent: applied to the same source sample, without feeding another
   transformation's output; that is what a list of transformations means
 - output `id`: the derived, deterministic handle of one generated sample, a hash
-  of the other fields of the output except the sample itself (parent,
-  algorithm, family, arity, reversible, resolved parameters, seed, models);
+  of the other fields of the output except the sample itself and the declared
+  properties (parent, algorithm, family, arity, reversible, resolved
+  parameters, seed, models);
   lineage joins on it
 
 ## What separates the three families is the role of the model in computing the output
@@ -181,10 +182,10 @@ nothing else:
 | --- | --- |
 | the sample | `x` (x′, in memory) |
 | lineage | `parent_id` |
-| algorithm (declared, frozen) | `algorithm`, `family`, `arity`, `reversible` |
+| algorithm (declared, frozen) | `algorithm`, `family`, `arity`, `reversible`, `properties` |
 | replay | `params`, `seed` |
 | models | `tool_model`, `target_model` (name, or `NULL`) |
-| identity | `id`: a hash of the fields above except `x`, derived |
+| identity | `id`: a hash of the fields above except `x` and `properties`, derived |
 
 Every `NULL` is an assertion: no seed, nothing was drawn; no `target_model`, not
 adversarial.

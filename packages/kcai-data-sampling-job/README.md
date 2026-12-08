@@ -59,8 +59,8 @@ two rows, not one row reached in two steps.
 
 **The ledger** is one row per generated sample, recording the lineage and the
 declaration: which selection and loader it came from, the source `parent_id`, the
-output `id`, the algorithm, its `family`, `arity`, `reversible`, the resolved
-`params`, the `seed`, and the `tool_model` / `target_model` names. Enough to
+output `id`, the algorithm, its `family`, `arity`, `reversible`, its declared
+`properties`, the resolved `params`, the `seed`, and the `tool_model` / `target_model` names. Enough to
 reproduce or audit a row without opening the payload.
 
 **Source columns are opt-in and never overwrite the generated ones.** `include`

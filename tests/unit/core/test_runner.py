@@ -128,7 +128,7 @@ def test_outputs_one_per_row_with_derived_lineage() -> None:
 def test_output_row_carries_exactly_the_declared_fields() -> None:
     """The ledger row is the declarations + replay fields, nothing else.
 
-    ``parent_id``, the frozen declarations (algorithm/family/arity/reversible),
+    ``parent_id``, the frozen declarations (algorithm/family/arity/reversible/properties),
     the replay params/seed and the model slots, plus the derived ``id`` is the
     complete row — no pixel data, no paths, no judgement.
     """
@@ -140,6 +140,7 @@ def test_output_row_carries_exactly_the_declared_fields() -> None:
         "family",
         "arity",
         "reversible",
+        "properties",
         "params",
         "seed",
         "tool_model",

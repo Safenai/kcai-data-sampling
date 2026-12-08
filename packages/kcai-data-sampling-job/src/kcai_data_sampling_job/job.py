@@ -40,6 +40,7 @@ GENERATOR_COLUMNS = (
     "family",
     "arity",
     "reversible",
+    "properties",
     "params",
     "seed",
     "tool_model",
@@ -281,7 +282,7 @@ class SamplingJob:
     ) -> dict[str, Any]:
         """Build one metadata-only ledger row from an output.
 
-        The 13 generator columns are fixed; ``passed`` source values are
+        The 14 generator columns are fixed; ``passed`` source values are
         appended without overwriting them (the source row id already lives in
         ``parent_id``).
 
@@ -305,6 +306,7 @@ class SamplingJob:
             "family": output.family,
             "arity": output.arity,
             "reversible": output.reversible,
+            "properties": json.dumps(output.properties, sort_keys=True, default=str),
             "params": json.dumps(output.params, sort_keys=True, default=str),
             "seed": output.seed,
             "tool_model": output.tool_model,

@@ -325,14 +325,16 @@ class Transformation:
 
         Returns:
             A dictionary with ``algorithm``, ``family``, ``arity``,
-            ``reversible``, ``params``, ``seed``, ``tool_model`` and
-            ``target_model`` (models lowered to their ``name``).
+            ``reversible``, ``properties`` (validated by
+            :meth:`declared_properties`), ``params``, ``seed``, ``tool_model``
+            and ``target_model`` (models lowered to their ``name``).
         """
         return {
             "algorithm": self.algorithm,
             "family": self._family(),
             "arity": self.arity,
             "reversible": self.reversible,
+            "properties": self.declared_properties(),
             "params": dict(self.params),
             "seed": self.seed,
             "tool_model": getattr(self.tool_model, "name", None),
