@@ -5,15 +5,15 @@ Wraps the linear-drift math
 unary transformation contract.
 """
 
-from kcai_data_sampling_core.api.unary import UnaryTransformation
 import numpy as np
 from typing_extensions import override
 
+from kcai_data_sampling_timeseries.api.transformation import TimeSeriesTransformation
 from kcai_data_sampling_timeseries.configs import DriftTransformationConfig
 from kcai_data_sampling_timeseries.transformations.drift import drift
 
 
-class Drift(UnaryTransformation):
+class Drift(TimeSeriesTransformation):
     """Add a linear drift of ``slope`` per step to every channel of each window.
 
     Deterministic: the slope is a parameter, nothing is drawn. Not reversible:
@@ -25,6 +25,9 @@ class Drift(UnaryTransformation):
 
     #: The registered config schema this algorithm validates against.
     Config = DriftTransformationConfig
+
+    #: Not window-consistent: the ramp starts at 0 at the window's first step.
+    properties = {"window_consistent": False, "domain": "time"}
 
     @override
     def apply(

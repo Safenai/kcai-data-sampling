@@ -5,15 +5,15 @@ Wraps the Ornstein-Uhlenbeck noise math
 unary transformation contract.
 """
 
-from kcai_data_sampling_core.api.unary import UnaryTransformation
 import numpy as np
 from typing_extensions import override
 
+from kcai_data_sampling_timeseries.api.transformation import TimeSeriesTransformation
 from kcai_data_sampling_timeseries.configs import OUNoiseTransformationConfig
 from kcai_data_sampling_timeseries.transformations.ou_noise import ou_noise
 
 
-class OUNoise(UnaryTransformation):
+class OUNoise(TimeSeriesTransformation):
     """Apply Ornstein-Uhlenbeck noise: mean-reverting at rate ``theta``, stationary deviation ``sigma``.
 
     Stochastic: the noise is drawn, so a seed is required; each window draws
@@ -26,6 +26,9 @@ class OUNoise(UnaryTransformation):
 
     #: The registered config schema this algorithm validates against.
     Config = OUNoiseTransformationConfig
+
+    #: Not window-consistent: the process restarts in each window and is drawn per window.
+    properties = {"window_consistent": False, "domain": "time"}
 
     #: The noise is drawn: a seed is required and recorded.
     stochastic = True

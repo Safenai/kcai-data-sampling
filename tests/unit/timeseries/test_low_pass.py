@@ -75,7 +75,7 @@ def test_declaration() -> None:
         "family": "procedural",
         "arity": "unary",
         "reversible": False,
-        "properties": {},
+        "properties": {"window_consistent": False, "domain": "frequency"},
         "params": {"cutoff": 0.1},
         "seed": None,
         "tool_model": None,

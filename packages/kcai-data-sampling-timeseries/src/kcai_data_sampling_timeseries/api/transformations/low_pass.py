@@ -5,15 +5,15 @@ Wraps the FFT low-pass math
 the unary transformation contract.
 """
 
-from kcai_data_sampling_core.api.unary import UnaryTransformation
 import numpy as np
 from typing_extensions import override
 
+from kcai_data_sampling_timeseries.api.transformation import TimeSeriesTransformation
 from kcai_data_sampling_timeseries.configs import LowPassTransformationConfig
 from kcai_data_sampling_timeseries.transformations.low_pass import low_pass
 
 
-class LowPass(UnaryTransformation):
+class LowPass(TimeSeriesTransformation):
     """Zero the frequencies above ``cutoff`` in each window (ideal FFT filter).
 
     Deterministic, and not reversible: the removed frequencies are gone.
@@ -23,6 +23,10 @@ class LowPass(UnaryTransformation):
 
     #: The registered config schema this algorithm validates against.
     Config = LowPassTransformationConfig
+
+    #: Not window-consistent: the FFT spans the whole window, so the output at
+    #: a step depends on where the window was cut.
+    properties = {"window_consistent": False, "domain": "frequency"}
 
     @override
     def apply(

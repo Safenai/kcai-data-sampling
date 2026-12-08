@@ -5,15 +5,15 @@ Wraps the added-sinusoid math
 into the unary transformation contract.
 """
 
-from kcai_data_sampling_core.api.unary import UnaryTransformation
 import numpy as np
 from typing_extensions import override
 
+from kcai_data_sampling_timeseries.api.transformation import TimeSeriesTransformation
 from kcai_data_sampling_timeseries.configs import AddSinusoidTransformationConfig
 from kcai_data_sampling_timeseries.transformations.add_sinusoid import add_sinusoid
 
 
-class AddSinusoid(UnaryTransformation):
+class AddSinusoid(TimeSeriesTransformation):
     """Add a sinusoid of a given frequency to every channel of each window.
 
     Deterministic: the frequency, amplitude and phase are parameters, nothing
@@ -25,6 +25,9 @@ class AddSinusoid(UnaryTransformation):
 
     #: The registered config schema this algorithm validates against.
     Config = AddSinusoidTransformationConfig
+
+    #: Not window-consistent: the phase counts from the window's first step.
+    properties = {"window_consistent": False, "domain": "time"}
 
     @override
     def apply(

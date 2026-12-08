@@ -5,15 +5,15 @@ Wraps the impulse-noise math
 unary transformation contract.
 """
 
-from kcai_data_sampling_core.api.unary import UnaryTransformation
 import numpy as np
 from typing_extensions import override
 
+from kcai_data_sampling_timeseries.api.transformation import TimeSeriesTransformation
 from kcai_data_sampling_timeseries.configs import ImpulseNoiseTransformationConfig
 from kcai_data_sampling_timeseries.transformations.impulse_noise import impulse_noise
 
 
-class ImpulseNoise(UnaryTransformation):
+class ImpulseNoise(TimeSeriesTransformation):
     """Apply isolated spikes of size ``amplitude``, each step hit with probability ``rate``.
 
     Stochastic: the noise is drawn, so a seed is required; each window draws
@@ -26,6 +26,9 @@ class ImpulseNoise(UnaryTransformation):
 
     #: The registered config schema this algorithm validates against.
     Config = ImpulseNoiseTransformationConfig
+
+    #: Not window-consistent: the impulses are drawn per window (generator seeded by the window id).
+    properties = {"window_consistent": False, "domain": "time"}
 
     #: The noise is drawn: a seed is required and recorded.
     stochastic = True
