@@ -25,8 +25,9 @@ class LevelShift(TimeSeriesTransformation):
     #: The registered config schema this algorithm validates against.
     Config = LevelShiftTransformationConfig
 
-    #: Not window-consistent: the onset is a fraction of the window.
-    properties = {"window_consistent": False, "domain": "time"}
+    #: Window-consistent: the same offset is added at every step, so a window
+    #: transformed alone equals the same window cut from the transformed series.
+    properties = {"window_consistent": True, "domain": "time"}
 
     @override
     def apply(
