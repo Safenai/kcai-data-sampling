@@ -4,9 +4,9 @@ There is exactly one pipeline stage — transform samples — so dqm-ml's three
 interfaces collapse into one ``transformations`` interface.
 """
 
-from typing import Any
+from typing import Any, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from kcai_data_sampling_core.models.global_ import ErrorsConfig, StorageConfig
 from kcai_data_sampling_core.models.outputs import SamplingOutputsConfig
@@ -28,8 +28,9 @@ class SamplingInterfaceConfig(BaseModel):
             to the same selection; order fixes only the output order. Each
             entry is validated against its algorithm's registered config
             schema.
-        requires: The property values every transformation must declare,
-            checked before the run, or ``None`` for no requirement.
+        requires: The property values every transformation must declare, or
+            ``None`` for no requirement. A transformation that does not meet
+            them refuses the configuration at load.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -50,7 +51,7 @@ class SamplingInterfaceConfig(BaseModel):
     )
     requires: RequirementsConfig | None = Field(
         default=None,
-        description="Property values every transformation must declare, checked before the run.",
+        description="Property values every transformation must declare; refused at load otherwise.",
     )
 
     @field_validator("transformations", mode="before")
@@ -88,3 +89,31 @@ class SamplingInterfaceConfig(BaseModel):
             config_cls = getattr(algo, "Config", TransformationConfig)
             resolved.append(config_cls.model_validate(entry))
         return resolved
+
+    @model_validator(mode="after")
+    def _requirements_met(self) -> Self:
+        """Refuse the configuration when a transformation does not meet ``requires``.
+
+        Checked per configured entry, before any sweep expansion: the
+        properties belong to the algorithm, not to its parameter values.
+
+        Returns:
+            The configuration, unchanged.
+
+        Raises:
+            ValueError: If at least one transformation does not meet the
+                required properties; the message names each one and why.
+        """
+        if self.requires is None:
+            return self
+        from kcai_data_sampling_core.utils.registry import get_transformations_registry
+
+        registry = get_transformations_registry()
+        unmet = self.requires.unmet(
+            [(entry.name or entry.type, registry[entry.type]) for entry in self.transformations]
+        )
+        if unmet:
+            raise ValueError(
+                "transformations that do not meet operations.requires:\n" + "\n".join(f"  - {line}" for line in unmet)
+            )
+        return self

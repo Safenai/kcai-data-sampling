@@ -7,13 +7,12 @@ carries no vocabulary: a required property is valid when at least one
 registered package schema (``Transformation.Properties``) declares it, and its
 value must pass that schema's field type.
 
-What happens to a transformation that does not meet the requirements is
-``on_unmet``: ``ask`` the user (refused when nobody can answer), ``refuse``
-outright, or ``continue`` without the guarantee. Acting on it is the job's
-business; this module only validates the request and lists what fails it.
+A requirement is not negotiable: a configuration with a transformation that
+does not meet it is refused at load (``SamplingInterfaceConfig``), naming each
+such transformation and why. Without a requirement, nothing is checked.
 """
 
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
 
@@ -44,9 +43,6 @@ class RequirementsConfig(BaseModel):
         properties: Required property name → value. Each name must be declared
             by a registered package schema, and each value must pass its type
             (strictly: ``"true"`` is not ``true``).
-        on_unmet: What to do when a transformation does not meet them:
-            ``ask`` (default; refused when there is no one to answer),
-            ``refuse``, or ``continue`` without the guarantee.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -54,10 +50,6 @@ class RequirementsConfig(BaseModel):
     properties: dict[str, Any] = Field(
         default_factory=dict,
         description="Required property name → value, checked against each transformation's declared properties.",
-    )
-    on_unmet: Literal["ask", "refuse", "continue"] = Field(
-        default="ask",
-        description="When a transformation does not meet them: ask (refused without a terminal), refuse, or continue.",
     )
 
     @field_validator("properties")
