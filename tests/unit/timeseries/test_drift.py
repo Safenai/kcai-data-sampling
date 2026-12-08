@@ -64,7 +64,7 @@ def test_declaration() -> None:
         "arity": "unary",
         "reversible": False,
         "properties": {"window_consistent": False, "domain": "time"},
-        "params": {"slope": 0.1},
+        "params": {"slope": 0.1, "clock": "window"},
         "seed": None,
         "tool_model": None,
         "target_model": None,

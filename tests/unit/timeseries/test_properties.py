@@ -7,13 +7,17 @@ the whole package.
 """
 
 from kcai_data_sampling_core.utils.registry import get_transformations_registry
+from kcai_data_sampling_timeseries.api.selection import TimeSeriesBatch
 from kcai_data_sampling_timeseries.api.transformation import TimeSeriesTransformation
 import numpy as np
+import pyarrow as pa
 import pytest
 
-#: Declared properties per algorithm. Only ``level_shift`` (a constant offset)
-#: is window-consistent: every other algorithm counts time, or draws its
-#: randomness, from each window's start.
+#: Class-level properties per algorithm (the default parameters). Only
+#: ``level_shift`` (a constant offset) is window-consistent by default: every
+#: other algorithm counts time, or draws its randomness, from each window's
+#: start. ``drift`` and ``add_sinusoid`` become window-consistent with
+#: ``clock: series`` (checked below).
 EXPECTED = {
     "low_pass": {"window_consistent": False, "domain": "frequency"},
     "add_sinusoid": {"window_consistent": False, "domain": "time"},
@@ -59,21 +63,69 @@ def test_an_algorithm_without_properties_is_refused() -> None:
         Undeclared.declared_properties()
 
 
-#: Parameters to build each window-consistent algorithm, for the check below.
-CONSISTENT_PARAMS = {"level_shift": {"offset": -0.7}}
+#: Every configuration that declares itself window-consistent, with the
+#: parameters to build it for the behaviour check below.
+CONSISTENT_CASES = [
+    ("level_shift", {"offset": -0.7}),
+    ("drift", {"slope": 0.3, "clock": "series"}),
+    ("add_sinusoid", {"frequency": 0.07, "amplitude": 2.0, "phase": 0.4, "clock": "series"}),
+]
+
+#: Step 0 of the series on the shared clock, for the behaviour check.
+T0_SERIES = 100
 
 
-def test_every_window_consistent_algorithm_has_parameters_for_the_check() -> None:
-    """A new window-consistent declaration cannot skip the behaviour check."""
-    declared = {name for name, props in EXPECTED.items() if props["window_consistent"]}
-    assert declared == set(CONSISTENT_PARAMS)
+def _windows(data: np.ndarray, start: int) -> TimeSeriesBatch:
+    """One window of a series starting at ``T0_SERIES``, with its key columns."""
+    return TimeSeriesBatch(
+        name="check",
+        dataset="unit",
+        ids=[f"w{start}"],
+        columns=pa.table({"t0_series": [T0_SERIES], "start_window": [start]}),
+        data=data,
+    )
 
 
-@pytest.mark.parametrize("name", sorted(CONSISTENT_PARAMS))
-def test_window_consistent_declaration_holds(name: str) -> None:
-    """A window transformed alone equals the same steps of the transformed series."""
-    algorithm = _package_algorithms()[name](CONSISTENT_PARAMS[name])
+def _candidate_parameters(cls: type) -> list[dict]:
+    """The parameter sets that can change an algorithm's properties: the defaults, and each clock."""
+    candidates: list[dict] = [{}]
+    if "clock" in cls.Config.model_fields:
+        candidates.append({"clock": "series"})
+    return candidates
+
+
+def test_every_window_consistent_configuration_has_a_behaviour_check() -> None:
+    """A configuration declared window-consistent cannot skip the check below."""
+    declared = {
+        (name, params.get("clock", "window"))
+        for name, cls in _package_algorithms().items()
+        for params in _candidate_parameters(cls)
+        if cls.properties_for(params)["window_consistent"]
+    }
+    checked = {(name, params.get("clock", "window")) for name, params in CONSISTENT_CASES}
+    assert declared == checked
+
+
+@pytest.mark.parametrize(("name", "params"), CONSISTENT_CASES, ids=[name for name, _ in CONSISTENT_CASES])
+def test_window_consistent_declaration_holds(name: str, params: dict) -> None:
+    """A window transformed alone equals the same steps of the transformed series.
+
+    Both go through ``apply_batch`` with the key columns the loader emits
+    (``start_window``, ``t0_series``), on a series that does not start at the
+    clock's origin.
+    """
+    algorithm = _package_algorithms()[name](params)
+    assert algorithm.describe()["properties"]["window_consistent"] is True
     series = np.random.default_rng(0).normal(size=(1, 64, 2))
-    whole = algorithm.apply(series)
+    whole = algorithm.apply_batch(_windows(series, start=0))
     for start, end in [(0, 16), (10, 42), (48, 64)]:
-        assert np.allclose(algorithm.apply(series[:, start:end]), whole[:, start:end])
+        window = algorithm.apply_batch(_windows(series[:, start:end], start=start))
+        assert np.allclose(window, whole[:, start:end])
+
+
+@pytest.mark.parametrize("name", ["drift", "add_sinusoid"])
+def test_the_clock_decides_window_consistency(name: str) -> None:
+    """Window-consistent on the series clock only; the default clock is the window's."""
+    cls = _package_algorithms()[name]
+    assert cls.properties_for({"clock": "window"})["window_consistent"] is False
+    assert cls.properties_for({"clock": "series"})["window_consistent"] is True

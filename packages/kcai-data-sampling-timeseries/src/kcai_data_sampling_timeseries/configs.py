@@ -56,8 +56,11 @@ class AddSinusoidTransformationConfig(TransformationConfig):
             ``(0, 0.5]``, or a sweep.
         amplitude: Peak amplitude in the units of the signal, ``>= 0``, or a
             sweep.
-        phase: Phase at the window's first step, in radians (default 0), or a
+        phase: Phase at step 0 of the clock, in radians (default 0), or a
             sweep.
+        clock: ``window`` (default): ``t`` counts from each window's first
+            step. ``series``: ``t`` counts on the series clock
+            (``t0_series + start_window``), so overlapping windows agree.
     """
 
     type: Literal["add_sinusoid"] = "add_sinusoid"
@@ -69,7 +72,11 @@ class AddSinusoidTransformationConfig(TransformationConfig):
     )
     phase: float | SweepConfig = Field(
         default=0.0,
-        description="Phase at the window's first step, radians; a SweepConfig expands it.",
+        description="Phase at step 0 of the clock, radians; a SweepConfig expands it.",
+    )
+    clock: Literal["window", "series"] = Field(
+        default="window",
+        description="Where t counts from: each window's first step, or the series clock (t0_series + start_window).",
     )
 
     @model_validator(mode="after")
@@ -94,11 +101,18 @@ class DriftTransformationConfig(TransformationConfig):
     Attributes:
         slope: Change added per step, in the units of the signal, any sign,
             or a sweep.
+        clock: ``window`` (default): the ramp starts at 0 on each window's
+            first step. ``series``: it counts on the series clock
+            (``t0_series + start_window``), so overlapping windows agree.
     """
 
     type: Literal["drift"] = "drift"
     slope: float | SweepConfig = Field(
         description="Change added per step in signal units, any sign; a SweepConfig expands it.",
+    )
+    clock: Literal["window", "series"] = Field(
+        default="window",
+        description="Where the ramp counts from: each window's first step, or the series clock.",
     )
 
 

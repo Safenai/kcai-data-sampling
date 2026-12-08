@@ -138,3 +138,11 @@ def test_operations_without_requirements_check_nothing() -> None:
     """No ``requires``: a transformation that is not window-consistent loads."""
     config = SamplingInterfaceConfig.model_validate(_operations([{"type": "drift", "slope": 0.1}], None))
     assert config.requires is None
+
+
+def test_a_parameter_can_make_a_transformation_meet_the_requirements() -> None:
+    """``drift`` meets ``window_consistent`` on the series clock, not on its own window's."""
+    requires = {"properties": {"window_consistent": True}}
+    SamplingInterfaceConfig.model_validate(_operations([{"type": "drift", "slope": 0.1, "clock": "series"}], requires))
+    with pytest.raises(ValidationError, match="drift"):
+        SamplingInterfaceConfig.model_validate(_operations([{"type": "drift", "slope": 0.1}], requires))
