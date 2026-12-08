@@ -283,3 +283,37 @@ def test_stochastic_without_seed_is_refused_at_construction() -> None:
     """
     with pytest.raises(ValueError, match="requires a seed"):
         _Jitter({})
+
+
+class _OffsetFromColumn(_AddConst):
+    """Reads a per-row value from the batch columns through ``apply_batch``."""
+
+    algorithm = "test_offset_from_column"
+
+    def apply_batch(self, batch: Batch) -> np.ndarray:
+        offsets = np.asarray(batch.columns.column("offset").to_pylist(), dtype=np.float64)
+        return batch.data + offsets[:, None]
+
+
+class _Shrinking(_AddConst):
+    """An ``apply_batch`` override that breaks the sample space."""
+
+    algorithm = "test_shrinking"
+
+    def apply_batch(self, batch: Batch) -> np.ndarray:
+        return batch.data[:, :1]
+
+
+def test_apply_batch_lets_a_package_read_the_batch_columns() -> None:
+    """``transform`` goes through ``apply_batch``: an override sees the columns."""
+    batch = _generic_batch(size=4)
+    batch.columns = batch.columns.append_column("offset", pa.array([0.0, 10.0, 20.0, 30.0]))
+    outputs = TransformationRunner(batch).run(_OffsetFromColumn({"amount": 0.0}))
+    for i, output in enumerate(outputs):
+        assert np.array_equal(output.x, batch.data[i] + 10.0 * i)
+
+
+def test_apply_batch_overrides_keep_the_shape_check() -> None:
+    """The sample-space check stays in ``transform``, whatever ``apply_batch`` does."""
+    with pytest.raises(ValueError, match="changed the sample space"):
+        TransformationRunner(_generic_batch()).run(_Shrinking({"amount": 0.0}))
