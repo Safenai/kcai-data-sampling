@@ -32,7 +32,7 @@ class Drift(TimeSeriesTransformation):
 
     #: With the default ``clock: window``, not window-consistent: the ramp starts at 0 at the window's first step.
     #: With ``clock: series``, window-consistent (see :meth:`property_values`).
-    properties = {"window_consistent": False, "domain": "time"}
+    properties = {"window_consistent": False}
 
     @classmethod
     @override

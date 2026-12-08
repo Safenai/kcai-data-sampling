@@ -71,8 +71,6 @@ def test_a_value_of_the_wrong_type_is_refused() -> None:
     """The value is checked strictly against the property's type."""
     with pytest.raises(ValidationError, match="property 'window_consistent': invalid required value 'true'"):
         RequirementsConfig.model_validate({"properties": {"window_consistent": "true"}})
-    with pytest.raises(ValidationError, match="property 'domain': invalid required value 'space'"):
-        RequirementsConfig.model_validate({"properties": {"domain": "space"}})
 
 
 def test_unmet_names_each_failing_transformation_and_why() -> None:

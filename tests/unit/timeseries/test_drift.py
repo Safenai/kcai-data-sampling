@@ -63,7 +63,7 @@ def test_declaration() -> None:
         "family": "procedural",
         "arity": "unary",
         "reversible": False,
-        "properties": {"window_consistent": False, "domain": "time"},
+        "properties": {"window_consistent": False},
         "params": {"slope": 0.1, "clock": "window"},
         "seed": None,
         "tool_model": None,

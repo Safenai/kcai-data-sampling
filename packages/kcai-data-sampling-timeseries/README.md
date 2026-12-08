@@ -16,43 +16,37 @@ handled by the job package.
 
 ## What it ships today
 
-Every method declares two **properties**, recorded on each ledger row
-(`properties` column):
-
-- `domain` — `frequency` when the method goes through an FFT of the window,
-  `time` otherwise.
-- `window_consistent` — does transforming a window give the same values as
-  transforming the whole series and cutting the window out? Only then do
-  adjacent or overlapping windows, transformed separately, stay continuous
-  with each other.
+Every method declares one **property**, recorded on each ledger row
+(`properties` column): `window_consistent` — does transforming a window give
+the same values as transforming the whole series and cutting the window out?
+Only then do adjacent or overlapping windows, transformed separately, stay
+continuous with each other.
 
 - `low_pass` — keep the frequencies at or below `cutoff`, zero the others (ideal
   FFT filter along time). Deterministic, not reversible. Global support: the
-  output at one step depends on the whole window. Frequency domain, not
-  window-consistent.
+  output at one step depends on the whole window. Not window-consistent.
 - `add_sinusoid` — add `amplitude * sin(2π * frequency * t + phase)` to every
   channel, `t` counted from the window's first step. Deterministic, not
-  reversible. Pointwise support. Time domain, not window-consistent: the phase
-  restarts at each window. With `clock: series`, `t` counts on the series
+  reversible. Pointwise support. Not window-consistent: the phase restarts at
+  each window. With `clock: series`, `t` counts on the series
   clock instead (see below), and it is window-consistent.
 - `jitter` — add independent Gaussian noise of standard deviation `sigma`
   (signal units) to every step and channel. Stochastic: requires a `seed`;
   each window draws from its own generator, seeded by the seed, its parent id
   and the parameters, so its output never depends on the batch. Not
-  reversible. Pointwise support. Time domain, not window-consistent: two
-  overlapping windows draw different noise on the steps they share.
+  reversible. Pointwise support. Not window-consistent: two overlapping
+  windows draw different noise on the steps they share.
 - `drift` — add a linear ramp `slope * t` to every channel, `t` counted from
   the window's first step, so the first step is unchanged; `slope` is per step,
   in signal units, any sign. Deterministic, not reversible. Pointwise support.
-  Time domain, not window-consistent: the ramp restarts at each window. With
+  Not window-consistent: the ramp restarts at each window. With
   `clock: series`, `t` counts on the series clock instead (see below), and it
   is window-consistent.
 - `level_shift` — add `offset` to every step and every channel: the whole
   window moves (a sensor or calibration bias). No position parameter: like
   every transformation here, it acts on the whole sample; a break at a given
   step will come from a `support` common to all transformations.
-  Deterministic, not reversible. Pointwise support. Time domain,
-  window-consistent.
+  Deterministic, not reversible. Pointwise support. Window-consistent.
 - Four **time-series noises**, correlated in time unlike `jitter`. Each is
   stochastic (requires a `seed`, one generator per window), not reversible,
   and takes a `mode`: `additive` (`x + n`, default, noise in signal units) or
@@ -61,15 +55,15 @@ Every method declares two **properties**, recorded on each ledger row
   window-consistent.
   - `colored_noise` — noise whose power spectrum falls as `1/f^exponent`
     (`exponent` 0 white, 1 pink, 2 brown), rescaled to standard deviation
-    `sigma` over each window. Global support. Frequency domain.
+    `sigma` over each window. Global support.
   - `ou_noise` — Ornstein-Uhlenbeck: a mean-reverting random walk of
     stationary deviation `sigma`, pulled back at rate `theta` per step
-    (correlated over about `1 / theta` steps). Causal support. Time domain.
+    (correlated over about `1 / theta` steps). Causal support.
   - `garch_noise` — GARCH(1,1): volatility that clusters in time,
     unconditional deviation `sigma`, shock weight `alpha`, persistence `beta`,
-    `alpha + beta < 1`. Causal support. Time domain.
+    `alpha + beta < 1`. Causal support.
   - `impulse_noise` — isolated spikes ("salt and pepper"): each step is hit
-    with probability `rate` by `±amplitude`. Pointwise support. Time domain.
+    with probability `rate` by `±amplitude`. Pointwise support.
 - `TimeSeriesBatch` — a `Batch` specialization for windows: axes
   `(time, channel)`, no value range (a signal is unbounded, so outputs are
   neither clipped nor refused on range), and arrow-native source columns.
@@ -178,8 +172,7 @@ transformations that do not meet operations.requires:
   - ramp (drift): window_consistent is False, required True
 ```
 
-`domain` can be required the same way (`domain: time`). See the core package
-for how requirements are checked.
+See the core package for how requirements are checked.
 
 ### The series clock (`clock: series`)
 

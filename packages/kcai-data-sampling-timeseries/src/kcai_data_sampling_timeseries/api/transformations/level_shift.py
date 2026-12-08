@@ -27,7 +27,7 @@ class LevelShift(TimeSeriesTransformation):
 
     #: Window-consistent: the same offset is added at every step, so a window
     #: transformed alone equals the same window cut from the transformed series.
-    properties = {"window_consistent": True, "domain": "time"}
+    properties = {"window_consistent": True}
 
     @override
     def apply(

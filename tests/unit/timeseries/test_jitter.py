@@ -86,7 +86,7 @@ def test_declaration_records_the_seed() -> None:
         "family": "procedural",
         "arity": "unary",
         "reversible": False,
-        "properties": {"window_consistent": False, "domain": "time"},
+        "properties": {"window_consistent": False},
         "params": {"sigma": 0.1},
         "seed": 0,
         "tool_model": None,

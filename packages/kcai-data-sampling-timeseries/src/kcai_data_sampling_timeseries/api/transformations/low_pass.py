@@ -26,7 +26,7 @@ class LowPass(TimeSeriesTransformation):
 
     #: Not window-consistent: the FFT spans the whole window, so the output at
     #: a step depends on where the window was cut.
-    properties = {"window_consistent": False, "domain": "frequency"}
+    properties = {"window_consistent": False}
 
     @override
     def apply(

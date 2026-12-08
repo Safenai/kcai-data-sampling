@@ -28,7 +28,7 @@ class ColoredNoise(TimeSeriesTransformation):
     Config = ColoredNoiseTransformationConfig
 
     #: Not window-consistent: the noise is shaped by an FFT over the window and drawn per window.
-    properties = {"window_consistent": False, "domain": "frequency"}
+    properties = {"window_consistent": False}
 
     #: The noise is drawn: a seed is required and recorded.
     stochastic = True

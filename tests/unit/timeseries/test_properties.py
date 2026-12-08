@@ -19,15 +19,15 @@ import pytest
 #: start. ``drift`` and ``add_sinusoid`` become window-consistent with
 #: ``clock: series`` (checked below).
 EXPECTED = {
-    "low_pass": {"window_consistent": False, "domain": "frequency"},
-    "add_sinusoid": {"window_consistent": False, "domain": "time"},
-    "drift": {"window_consistent": False, "domain": "time"},
-    "level_shift": {"window_consistent": True, "domain": "time"},
-    "jitter": {"window_consistent": False, "domain": "time"},
-    "colored_noise": {"window_consistent": False, "domain": "frequency"},
-    "ou_noise": {"window_consistent": False, "domain": "time"},
-    "garch_noise": {"window_consistent": False, "domain": "time"},
-    "impulse_noise": {"window_consistent": False, "domain": "time"},
+    "low_pass": {"window_consistent": False},
+    "add_sinusoid": {"window_consistent": False},
+    "drift": {"window_consistent": False},
+    "level_shift": {"window_consistent": True},
+    "jitter": {"window_consistent": False},
+    "colored_noise": {"window_consistent": False},
+    "ou_noise": {"window_consistent": False},
+    "garch_noise": {"window_consistent": False},
+    "impulse_noise": {"window_consistent": False},
 }
 
 
@@ -49,7 +49,7 @@ def test_every_package_algorithm_is_a_time_series_transformation() -> None:
 
 @pytest.mark.parametrize("name", sorted(EXPECTED))
 def test_declared_properties(name: str) -> None:
-    """Each algorithm declares the pinned window consistency and domain."""
+    """Each algorithm declares the pinned window consistency."""
     assert _package_algorithms()[name].declared_properties() == EXPECTED[name]
 
 

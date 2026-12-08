@@ -53,7 +53,7 @@ value.
 A datatype package can make its methods declare **properties** (a
 `Properties` schema on the base class its methods share; each method fills
 `properties`). Core defines none: the time-series package, for instance,
-declares `window_consistent` and `domain`. The registry refuses a method whose
+declares `window_consistent`. The registry refuses a method whose
 declaration does not pass its package's schema, and every ledger row records
 the declared values in its `properties` column (not part of the output `id`).
 
@@ -209,7 +209,7 @@ The flags are declarations, and the base enforces every one of them:
   class LevelShift(TimeSeriesTransformation):
       algorithm = "level_shift"
       Config = LevelShiftTransformationConfig
-      properties = {"window_consistent": True, "domain": "time"}
+      properties = {"window_consistent": True}
   ```
 
   The registry refuses a method whose `properties` miss a required value, use
@@ -272,7 +272,6 @@ class TimeSeriesProperties(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     window_consistent: bool = Field(description="T(series[a:b]) == T(series)[a:b].")
-    domain: Literal["time", "frequency"] = Field(description="'frequency' when it goes through an FFT.")
 
 
 class TimeSeriesTransformation(UnaryTransformation):

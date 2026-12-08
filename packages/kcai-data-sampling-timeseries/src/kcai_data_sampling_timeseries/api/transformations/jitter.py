@@ -28,7 +28,7 @@ class Jitter(TimeSeriesTransformation):
     Config = JitterTransformationConfig
 
     #: Not window-consistent: the noise is drawn per window (generator seeded by the window id).
-    properties = {"window_consistent": False, "domain": "time"}
+    properties = {"window_consistent": False}
 
     #: The noise is drawn: a seed is required and recorded.
     stochastic = True

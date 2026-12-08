@@ -33,7 +33,7 @@ class AddSinusoid(TimeSeriesTransformation):
 
     #: With the default ``clock: window``, not window-consistent: the phase counts from the window's first step.
     #: With ``clock: series``, window-consistent (see :meth:`property_values`).
-    properties = {"window_consistent": False, "domain": "time"}
+    properties = {"window_consistent": False}
 
     @classmethod
     @override

@@ -28,7 +28,7 @@ class ImpulseNoise(TimeSeriesTransformation):
     Config = ImpulseNoiseTransformationConfig
 
     #: Not window-consistent: the impulses are drawn per window (generator seeded by the window id).
-    properties = {"window_consistent": False, "domain": "time"}
+    properties = {"window_consistent": False}
 
     #: The noise is drawn: a seed is required and recorded.
     stochastic = True
