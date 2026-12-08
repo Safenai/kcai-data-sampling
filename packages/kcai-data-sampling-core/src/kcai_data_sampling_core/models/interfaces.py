@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from kcai_data_sampling_core.models.global_ import ErrorsConfig, StorageConfig
 from kcai_data_sampling_core.models.outputs import SamplingOutputsConfig
+from kcai_data_sampling_core.models.requirements import RequirementsConfig
 from kcai_data_sampling_core.models.transformation import TransformationConfig
 
 
@@ -27,6 +28,8 @@ class SamplingInterfaceConfig(BaseModel):
             to the same selection; order fixes only the output order. Each
             entry is validated against its algorithm's registered config
             schema.
+        requires: The property values every transformation must declare,
+            checked before the run, or ``None`` for no requirement.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -44,6 +47,10 @@ class SamplingInterfaceConfig(BaseModel):
         description="Transformations, each applied independently to the same "
         "selection; order fixes only the output order. Each entry is "
         "validated against its algorithm's registered config schema.",
+    )
+    requires: RequirementsConfig | None = Field(
+        default=None,
+        description="Property values every transformation must declare, checked before the run.",
     )
 
     @field_validator("transformations", mode="before")
