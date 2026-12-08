@@ -64,6 +64,31 @@ def load_registered_plugins(plugin_group: str, base_class: Any, base_name: str =
     return registry
 
 
+def check_transformation_properties(registry: dict[str, type[Transformation]]) -> None:
+    """Refuse a transformations registry holding an algorithm with invalid properties.
+
+    Each algorithm's declared properties are validated against its
+    ``Properties`` schema (:meth:`Transformation.declared_properties`). Every
+    invalid algorithm is reported at once, so a package author sees all of
+    them in one run.
+
+    Args:
+        registry: The loaded registry, entry-point name → algorithm class.
+
+    Raises:
+        ValueError: If at least one algorithm declares invalid properties;
+            the message names each one with its reason.
+    """
+    errors = []
+    for name, algorithm in sorted(registry.items()):
+        try:
+            algorithm.declared_properties()
+        except ValueError as exc:
+            errors.append(f"  - {name}: {exc}")
+    if errors:
+        raise ValueError("transformations with invalid properties:\n" + "\n".join(errors))
+
+
 def _model_shaped(obj: Any) -> bool:
     """Probe whether a symbol is shaped like a model adapter.
 
@@ -260,13 +285,21 @@ class PluginLoadedRegistry:
     def get_transformations_registry(cls) -> dict[str, type[Transformation]]:
         """Return the registry of available transformations.
 
+        Every algorithm's declared properties are validated at load, before
+        the registry is cached: an invalid declaration fails every run, not
+        only the runs that use it.
+
         Returns:
             A dictionary mapping transformation names to algorithm classes.
+
+        Raises:
+            ValueError: If an algorithm declares invalid properties (see
+                :func:`check_transformation_properties`).
         """
         if not cls._transformations_registry:
-            cls._transformations_registry = load_registered_plugins(
-                "kcai_data_sampling.transformations", Transformation
-            )
+            registry = load_registered_plugins("kcai_data_sampling.transformations", Transformation)
+            check_transformation_properties(registry)
+            cls._transformations_registry = registry
         return cls._transformations_registry
 
     @classmethod

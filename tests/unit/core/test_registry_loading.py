@@ -2,14 +2,23 @@
 
 ``load_registered_plugins`` filters by base class and skips the base name;
 ``_model_shaped`` probes the protocol shape (a non-empty ``name`` plus a model
-method); ``load_model_source`` refuses a file it cannot build a spec for.
+method); ``load_model_source`` refuses a file it cannot build a spec for; the
+transformations registry refuses, before caching, an algorithm whose declared
+properties fail its schema.
 """
 
 import importlib.metadata
 import logging
 import types
 
-from kcai_data_sampling_core.utils.registry import _model_shaped, load_model_source, load_registered_plugins
+from kcai_data_sampling_core.api.transformation import Transformation
+from kcai_data_sampling_core.utils.registry import (
+    PluginLoadedRegistry,
+    _model_shaped,
+    load_model_source,
+    load_registered_plugins,
+)
+from pydantic import BaseModel, ConfigDict
 import pytest
 
 
@@ -96,3 +105,53 @@ def test_load_model_source_refuses_a_file_without_a_spec(tmp_path, monkeypatch) 
     monkeypatch.setattr("importlib.util.spec_from_file_location", lambda name, path: None)
     with pytest.raises(ValueError, match=r"cannot load .*model\.py as a python module"):
         load_model_source("m", path=str(source))
+
+
+class _Vocabulary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    consistent: bool
+
+
+class _Declared(Transformation):
+    algorithm = "declared"
+    Properties = _Vocabulary
+    properties = {"consistent": True}
+
+
+class _Undeclared(Transformation):
+    algorithm = "undeclared"
+    Properties = _Vocabulary
+
+
+class _Loose(Transformation):
+    algorithm = "loose"
+    properties = {"consistent": True}
+
+
+def test_transformations_registry_keeps_valid_declarations(monkeypatch) -> None:
+    """Algorithms with valid (or no required) properties load and are cached."""
+    entries = [_FakeEntryPoint("declared", _Declared), _FakeEntryPoint("plain", Transformation)]
+    monkeypatch.setattr(importlib.metadata, "entry_points", lambda group=None: entries)
+    monkeypatch.setattr(PluginLoadedRegistry, "_transformations_registry", None)
+    registry = PluginLoadedRegistry.get_transformations_registry()
+    assert registry == {"declared": _Declared, "plain": Transformation}
+    assert PluginLoadedRegistry._transformations_registry is registry
+
+
+def test_transformations_registry_refuses_invalid_declarations_and_names_each(monkeypatch) -> None:
+    """Every invalid algorithm is reported at once, and nothing is cached."""
+    entries = [
+        _FakeEntryPoint("declared", _Declared),
+        _FakeEntryPoint("undeclared", _Undeclared),
+        _FakeEntryPoint("loose", _Loose),
+    ]
+    monkeypatch.setattr(importlib.metadata, "entry_points", lambda group=None: entries)
+    monkeypatch.setattr(PluginLoadedRegistry, "_transformations_registry", None)
+    with pytest.raises(ValueError, match="invalid properties") as refused:
+        PluginLoadedRegistry.get_transformations_registry()
+    message = str(refused.value)
+    assert "- loose: " in message
+    assert "- undeclared: " in message
+    assert "- declared: " not in message
+    assert PluginLoadedRegistry._transformations_registry is None
