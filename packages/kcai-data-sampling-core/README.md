@@ -113,7 +113,8 @@ to; otherwise the role decides.
 What you must **not** declare is the regime — augmentation or corruption. It
 is a statement about the information a *task* needs, so it is judged
 *downstream*, against that task, not asserted about your own algorithm. The one
-effect you do declare is `reversible`.
+effect you do declare is `reversible`, plus the **properties** your package
+requires, if it requires any (see `properties` below).
 
 Transformations listed together are applied **independently** to the same source
 sample, not chained.
@@ -197,6 +198,26 @@ The flags are declarations, and the base enforces every one of them:
   and the resolved parameters — so a given sample draws the same value regardless
   of batch size or where it lands in the run. Use it rather than a global
   generator, and you get reproducibility for free.
+- **`properties`** — the values your package requires every method to declare,
+  if it requires any (see [Required properties](#required-properties)). Such a
+  package gives its methods a shared base class that sets the `Properties`
+  schema: subclass that base instead of `UnaryTransformation`, and fill
+  `properties`. In the time-series package, the base is
+  `TimeSeriesTransformation`:
+
+  ```python
+  class LevelShift(TimeSeriesTransformation):
+      algorithm = "level_shift"
+      Config = LevelShiftTransformationConfig
+      properties = {"window_consistent": True, "domain": "time"}
+  ```
+
+  The registry refuses a method whose `properties` miss a required value, use
+  a name the schema does not declare, or have the wrong type, so every run
+  fails until the declaration is fixed. A property is a claim about what your
+  method does: check it with a test (the time-series package checks
+  `window_consistent: True` against the method's actual output). The values
+  are recorded on every output row, and users can require them.
 
 `apply` must return **one output per input in the same shape**. If your map
 changes the sample space, the base refuses it — because `δ = x' - x` has to stay
@@ -227,6 +248,30 @@ algorithm carries its own config schema and its own dependencies** — inside it
 own package. Second, **`kcai-data-sampling-core` never grows an algorithm or an
 IO plugin.** If your code needs a library, that library is a dependency of your
 package, not of the core.
+
+**Your package can define its own properties.** If every method of your
+package must state something about itself, write the vocabulary as a pydantic
+schema, set it as `Properties` on a base class all your methods subclass, and
+let each method fill `properties`. Give the fields no default, so each method
+has to state them, and forbid extra fields:
+
+```python
+class TimeSeriesProperties(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    window_consistent: bool = Field(description="T(series[a:b]) == T(series)[a:b].")
+    domain: Literal["time", "frequency"] = Field(description="'frequency' when it goes through an FFT.")
+
+
+class TimeSeriesTransformation(UnaryTransformation):
+    Properties = TimeSeriesProperties
+```
+
+Core never names these properties: the registry validates each declaration
+against your schema, the ledger records the values, and `operations.requires`
+accepts any property name an installed schema declares. A package without a
+`Properties` schema declares nothing, and a method that declares `properties`
+without one is refused.
 
 ### 4. Writing a model adapter
 
