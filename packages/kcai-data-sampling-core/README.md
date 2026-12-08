@@ -219,6 +219,18 @@ The flags are declarations, and the base enforces every one of them:
   `window_consistent: True` against the method's actual output). The values
   are recorded on every output row, and users can require them.
 
+  When a property depends on a parameter (it holds in one mode only), override
+  the class method `property_values(params)`: the class-level `properties`
+  hold for the default parameters, and the override returns the values for
+  the given ones, still validated against the schema. Read only parameters
+  that cannot be swept: requirements are checked before sweeps are expanded.
+
+  ```python
+  @classmethod
+  def property_values(cls, params):
+      return {**cls.properties, "window_consistent": params.get("clock") == "series"}
+  ```
+
 `apply` must return **one output per input in the same shape**. If your map
 changes the sample space, the base refuses it — because `δ = x' - x` has to stay
 defined for the output row to mean anything.

@@ -33,7 +33,8 @@ Every method declares two **properties**, recorded on each ledger row
 - `add_sinusoid` — add `amplitude * sin(2π * frequency * t + phase)` to every
   channel, `t` counted from the window's first step. Deterministic, not
   reversible. Pointwise support. Time domain, not window-consistent: the phase
-  restarts at each window.
+  restarts at each window. With `clock: series`, `t` counts on the series
+  clock instead (see below), and it is window-consistent.
 - `jitter` — add independent Gaussian noise of standard deviation `sigma`
   (signal units) to every step and channel. Stochastic: requires a `seed`;
   each window draws from its own generator, seeded by the seed, its parent id
@@ -43,7 +44,9 @@ Every method declares two **properties**, recorded on each ledger row
 - `drift` — add a linear ramp `slope * t` to every channel, `t` counted from
   the window's first step, so the first step is unchanged; `slope` is per step,
   in signal units, any sign. Deterministic, not reversible. Pointwise support.
-  Time domain, not window-consistent: the ramp restarts at each window.
+  Time domain, not window-consistent: the ramp restarts at each window. With
+  `clock: series`, `t` counts on the series clock instead (see below), and it
+  is window-consistent.
 - `level_shift` — add `offset` to every step and every channel: the whole
   window moves (a sensor or calibration bias). No position parameter: like
   every transformation here, it acts on the whole sample; a break at a given
@@ -166,7 +169,8 @@ operations:
 ```
 
 The configuration is refused at load if a transformation is not
-window-consistent; today only `level_shift` is (see the list above). The
+window-consistent: `level_shift` always is, `drift` and `add_sinusoid` are
+with `clock: series`, and the others are not (see the list above). The
 refusal names each such transformation:
 
 ```text
@@ -176,6 +180,30 @@ transformations that do not meet operations.requires:
 
 `domain` can be required the same way (`domain: time`). See the core package
 for how requirements are checked.
+
+### The series clock (`clock: series`)
+
+By default (`clock: window`), `drift` and `add_sinusoid` count `t` from each
+window's first step: a fault that starts with every sample. With
+`clock: series`, `t` is the step on the **series clock**,
+`t0_series + start_window + position in the window`: the clock starts at step 0
+of the earliest series (`t0_series` is 0 for every series when the loader has
+no `t0_column`). Two windows that share steps then get the same values there,
+and series that record at the same time get the same drift or phase at the same
+moment.
+
+```yaml
+    - name: slow_drift
+      type: drift
+      slope: 0.0001
+      clock: series
+```
+
+On the series clock, the ramp grows over the whole recording, not over one
+window: pick the slope for the length of the series (17,000 hourly steps at
+`0.0001` add 1.7). The series clock needs each window's position, which the
+`timeseries_parquet` loader provides; `apply` on bare windows refuses
+`clock: series`.
 
 ## Demo on real data (ETT)
 
