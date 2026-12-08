@@ -13,6 +13,7 @@ import json
 from typing import Any
 
 import numpy as np
+from pydantic import BaseModel, ValidationError
 
 from kcai_data_sampling_core.api.output import Output
 from kcai_data_sampling_core.api.roles import check_model
@@ -57,6 +58,11 @@ class Transformation:
             overflow is refused.
         reversible: Is ``x`` determined by ``x'``? A structural declaration,
             frozen on the row for the downstream judge.
+        Properties: The pydantic schema of the properties the algorithm must
+            declare, set by a datatype package; ``None`` when none is
+            required.
+        properties: The declared property values, validated against
+            ``Properties`` by :meth:`declared_properties`.
         seed: The random seed; always accepted by the config, but only drawn
             when ``stochastic`` (relaxed seed rule).
         params: The fully resolved parameters, complete.
@@ -98,6 +104,50 @@ class Transformation:
     #: break it where the range clips. Frozen on the row for the downstream
     #: judge; the interface itself draws nothing from it.
     reversible: bool = False
+
+    #: The schema of the properties the algorithm must declare. Core defines
+    #: none: a datatype package sets one (typically on the base class its
+    #: algorithms share), and its fields are the package's vocabulary. ``None``
+    #: means no property is required, and none may be declared.
+    Properties: type[BaseModel] | None = None
+
+    #: The declared property values, keyed by the ``Properties`` field names.
+    properties: dict[str, Any] = {}
+
+    @classmethod
+    def declared_properties(cls) -> dict[str, Any]:
+        """Validate the declared properties against the ``Properties`` schema.
+
+        A class-level check: it needs no configuration, so it can run when the
+        algorithm is discovered, before any run.
+
+        Returns:
+            The validated properties, as the schema dumps them; empty when the
+            algorithm has no ``Properties`` schema.
+
+        Raises:
+            ValueError: If properties are declared without a schema, if a
+                declared property is not in the schema, or if the values fail
+                it (a required property missing, a value of the wrong type).
+        """
+        if cls.Properties is None:
+            if cls.properties:
+                raise ValueError(
+                    f"{cls.algorithm}: declares properties {sorted(cls.properties)} but has no "
+                    "`Properties` schema to validate them"
+                )
+            return {}
+        unknown = sorted(set(cls.properties) - set(cls.Properties.model_fields))
+        if unknown:
+            raise ValueError(
+                f"{cls.algorithm}: unknown properties {unknown}; {cls.Properties.__name__} declares "
+                f"{sorted(cls.Properties.model_fields)}"
+            )
+        try:
+            validated = cls.Properties.model_validate(cls.properties)
+        except ValidationError as exc:
+            raise ValueError(f"{cls.algorithm}: invalid properties for {cls.Properties.__name__}: {exc}") from exc
+        return validated.model_dump()
 
     def __init__(self, config: dict[str, Any] | None = None):
         """Build the transformation from a resolved configuration.
