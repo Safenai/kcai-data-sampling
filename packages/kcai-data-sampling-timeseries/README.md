@@ -36,7 +36,9 @@ each other.
   each window draws from its own generator, seeded by the seed, its parent id
   and the parameters, so its output never depends on the batch. Not
   reversible. Pointwise support. Not window-consistent: two overlapping
-  windows draw different noise on the steps they share.
+  windows draw different noise on the steps they share. With `clock: series`,
+  the noise is drawn by position on the series clock, per series (see below),
+  and it is window-consistent.
 - `drift` — add a linear ramp `slope * t` to every channel, `t` counted from
   the window's first step, so the first step is unchanged; `slope` is per step,
   in signal units, any sign. Deterministic, not reversible. Pointwise support.
@@ -53,7 +55,7 @@ each other.
   and takes a `mode`: `additive` (`x + n`, default, noise in signal units) or
   `multiplicative` (`x * (1 + n)`, noise as a relative change that scales with
   the signal). Each draws its noise per window, so none is
-  window-consistent.
+  window-consistent, except `impulse_noise` with `clock: series`.
   - `colored_noise` — noise whose power spectrum falls as `1/f^exponent`
     (`exponent` 0 white, 1 pink, 2 brown), rescaled to standard deviation
     `sigma` over each window. Global support.
@@ -64,7 +66,9 @@ each other.
     unconditional deviation `sigma`, shock weight `alpha`, persistence `beta`,
     `alpha + beta < 1`. Causal support.
   - `impulse_noise` — isolated spikes ("salt and pepper"): each step is hit
-    with probability `rate` by `±amplitude`. Pointwise support.
+    with probability `rate` by `±amplitude`. Pointwise support. With
+    `clock: series`, the spikes are drawn by position on the series clock,
+    per series (see below), and it is window-consistent.
 - `TimeSeriesBatch` — a `Batch` specialization for windows: axes
   `(time, channel)`, no value range (a signal is unbounded, so outputs are
   neither clipped nor refused on range), and arrow-native source columns.
@@ -164,8 +168,9 @@ operations:
 ```
 
 The configuration is refused at load if a transformation is not
-window-consistent: `level_shift` always is, `drift` and `add_sinusoid` are
-with `clock: series`, and the others are not (see the list above). The
+window-consistent: `level_shift` always is, `drift`, `add_sinusoid`,
+`jitter` and `impulse_noise` are with `clock: series`, and the others are not
+(see the list above). The
 refusal names each such transformation:
 
 ```text
@@ -185,11 +190,18 @@ See the core package for how requirements are checked.
 By default (`clock: window`), `drift` and `add_sinusoid` count `t` from each
 window's first step: a fault that starts with every sample. With
 `clock: series`, `t` is the step on the **series clock**,
-`t0_series + start_window + position in the window`: the clock starts at step 0
-of the earliest series (`t0_series` is 0 for every series when the loader has
-no `t0_column`). Two windows that share steps then get the same values there,
-and series that record at the same time get the same drift or phase at the same
-moment.
+`t0_series + start_window + position in the window`, counted from the
+reference the `t0_column` gives (`t0_series` is 0 for every series when the
+loader has no `t0_column`: each series then starts at 0). Two windows that
+share steps then get the same values there, and series that record at the
+same time get the same drift or phase at the same moment.
+
+`jitter` and `impulse_noise` take the same parameter. By default each window
+draws its own noise. With `clock: series`, the noise of a step is read at its
+position on the series clock from a counter-based generator (numpy's
+`Philox`), keyed by the `seed`, the window's `series_id` and the parameters:
+two windows of one series get the same noise on the steps they share, while
+two series get independent noise, even at the same moment.
 
 ```yaml
     - name: slow_drift
@@ -200,9 +212,9 @@ moment.
 
 On the series clock, the ramp grows over the whole recording, not over one
 window: pick the slope for the length of the series (17,000 hourly steps at
-`0.0001` add 1.7). The series clock needs each window's position, which the
-`timeseries_parquet` loader provides; `apply` on bare windows refuses
-`clock: series`.
+`0.0001` add 1.7). The series clock needs each window's position (and, for the
+noises, its `series_id`), which the `timeseries_parquet` loader provides;
+`apply` on bare windows refuses `clock: series`.
 
 ## Demo on real data (ETT)
 
