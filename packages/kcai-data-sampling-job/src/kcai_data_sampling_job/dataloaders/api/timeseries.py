@@ -164,28 +164,6 @@ def cut_windows(
     steps (``consecutive``), or ``n_windows`` drawn from the seed and the
     series id (``independent``), see :func:`window_starts`.
 
-    **Columns**, one row per window. For the 2nd week (``W = 168``) of the
-    ETT series ``ETTh1``, with ``id_column: series_id``:
-
-    ===============  ============================================  ==================
-    column           value                                         example
-    ===============  ============================================  ==================
-    source columns   the series row, repeated on each window       ``start``, ``freq``
-    ``series_id``    the series id, as text: ``id_column``, or     ``'ETTh1'``
-                     the row index without one
-    ``t0_series``    the series' step 0 on the shared clock,       ``0``
-                     only with a ``t0_column``
-    ``start_window`` the window's first step in the series         ``168``
-    ``end_window``   its last step, inclusive (``start + W - 1``)  ``335``
-    ===============  ============================================  ==================
-
-    ``series_id``, ``t0_series``, ``start_window`` and ``end_window`` are the
-    window's key. A ``series_id`` column already in ``source`` (the
-    ``id_column`` itself) is rewritten in place, as text.
-
-    **Id.** :func:`window_id` of ``(series_id, start, end)``:
-    ``'2ff6750be4c0'`` for the example.
-
     Args:
         series: The whole series, ``(T, C)`` with every channel.
         series_id: The series identifier, as text.
