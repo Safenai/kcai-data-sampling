@@ -13,26 +13,26 @@ steps cut from it, and the selection decides how windows are cut:
   ``seed`` and the series id, so the selection is the same whatever the read
   order or the batch size.
 
-``channels`` (optional) keeps only the listed channels of each series, in
-that order: the sample is ``(W, len(channels))``, and a transformation only
-ever sees the selected channels. Each ``load_batch_size`` windows become one
-generic core :class:`Batch` ``(B, W, C)`` float64, with the time-series space declared inline
-(``("time", "channel")``, no value range) — ``-job`` depends on core only.
-The source columns of the series are repeated on each of its windows, plus
-``series_id`` (the value of ``id_column`` as text, or the row index when there
-is no ``id_column``: the same value the window id is built from),
-``start_window`` and ``end_window`` (first and last step, inclusive). The
-column named by ``t0_column``, when set, is carried as ``t0_series``: the
-series' step 0, in steps from a reference shared by every series of the
-dataset; a series whose ``t0`` is null cannot be placed and counts as a
-failure. A dataset column that one of these names would overwrite is refused.
-``series_id``, ``t0_series``, ``start_window`` and
-``end_window`` are the window's key: every relation between two windows (same
-series, overlap, order and lag, simultaneity) is computed from it, in steps,
-never stored. A window's id is opaque, a hash of ``(series, start, end)``:
-nothing reads relations from it. Overlap is a
-property of the selection: overlapping windows are correlated samples, and
-the transformation never knows.
+What a window holds is defined in one place, :func:`cut_windows`:
+
+- its data, ``(W, C)``: ``W`` consecutive steps of the series, only the
+  ``channels`` selected (all of them when unset);
+- its columns: the source columns of its series, plus the **key**
+  ``series_id``, ``t0_series`` (with a ``t0_column``), ``start_window`` and
+  ``end_window``;
+- its id: opaque, a hash of ``(series, start, end)``.
+
+Every relation between two windows (same series, overlap, order and lag,
+simultaneity) is computed from the key, in steps, never stored; nothing reads
+relations from the id. Overlap is a property of the selection: overlapping
+windows are correlated samples, and the transformation never knows.
+
+The selection class around it only reads: it streams the Parquet rows,
+applies ``filters``, counts the series that cannot be windowed, and groups
+each ``load_batch_size`` windows into one generic core :class:`Batch`
+``(B, W, C)`` float64, with the time-series space declared inline
+(``("time", "channel")``, no value range) — ``-job`` depends on core only. A
+dataset column that a key column would overwrite is refused at bootstrap.
 """
 
 from collections.abc import Iterator
@@ -146,6 +146,128 @@ class TimeSeriesLoaderConfig(DataLoaderConfig):
         if self.channels is not None and len(set(self.channels)) != len(self.channels):
             raise ValueError(f"timeseries_parquet: channels must be distinct, got {self.channels}")
         return self
+
+
+def cut_windows(
+    series: np.ndarray,
+    series_id: str,
+    source: pa.Table,
+    windows: ConsecutiveWindowsConfig | IndependentWindowsConfig,
+    channels: list[int] | None = None,
+    t0: int | None = None,
+) -> tuple[np.ndarray, pa.Table, list[str]]:
+    """Cut one series into its windows: everything a window holds is decided here.
+
+    **Data.** Each window is ``W`` consecutive steps of the series
+    (``series[start : start + W]``), keeping only the selected ``channels``,
+    in the listed order. The starts follow ``windows``: every ``stride``
+    steps (``consecutive``), or ``n_windows`` drawn from the seed and the
+    series id (``independent``), see :func:`window_starts`.
+
+    **Columns**, one row per window. For the 2nd week (``W = 168``) of the
+    ETT series ``ETTh1``, with ``id_column: series_id``:
+
+    ===============  ============================================  ==================
+    column           value                                         example
+    ===============  ============================================  ==================
+    source columns   the series row, repeated on each window       ``start``, ``freq``
+    ``series_id``    the series id, as text: ``id_column``, or     ``'ETTh1'``
+                     the row index without one
+    ``t0_series``    the series' step 0 on the shared clock,       ``0``
+                     only with a ``t0_column``
+    ``start_window`` the window's first step in the series         ``168``
+    ``end_window``   its last step, inclusive (``start + W - 1``)  ``335``
+    ===============  ============================================  ==================
+
+    ``series_id``, ``t0_series``, ``start_window`` and ``end_window`` are the
+    window's key. A ``series_id`` column already in ``source`` (the
+    ``id_column`` itself) is rewritten in place, as text.
+
+    **Id.** :func:`window_id` of ``(series_id, start, end)``:
+    ``'2ff6750be4c0'`` for the example.
+
+    Args:
+        series: The whole series, ``(T, C)`` with every channel.
+        series_id: The series identifier, as text.
+        source: The series' other columns, one row, without the values and
+            ``t0`` columns.
+        windows: How windows are cut.
+        channels: Indices of the channels to keep; ``None`` keeps them all.
+        t0: The series' step 0 on the shared clock; ``None`` without a
+            ``t0_column`` (no ``t0_series`` column then).
+
+    Returns:
+        ``(data, columns, ids)``: the windows ``(n, W, C)``, their columns and
+        their ids. ``n`` is 0 when the series is shorter than one window,
+        which is not an error.
+
+    Raises:
+        ValueError: If a selected channel does not exist in the series, or
+            if the ``independent`` windows cannot be placed in it.
+    """
+    series = select_channels(series, channels, series_id)
+    starts = window_starts(len(series), windows, series_id)
+    width = windows.window
+    ends = [s + width - 1 for s in starts]
+    if starts:
+        data = np.stack([series[s : s + width] for s in starts])
+    else:
+        data = np.empty((0, width, series.shape[1]), dtype=series.dtype)
+
+    columns = source.take(pa.array([0] * len(starts), pa.int64()))
+    ids_column = pa.array([series_id] * len(starts), pa.string())
+    if "series_id" in columns.column_names:
+        columns = columns.set_column(columns.schema.get_field_index("series_id"), "series_id", ids_column)
+    else:
+        columns = columns.append_column("series_id", ids_column)
+    if t0 is not None:
+        columns = columns.append_column("t0_series", pa.array([t0] * len(starts), pa.int64()))
+    columns = columns.append_column("start_window", pa.array(starts, pa.int64()))
+    columns = columns.append_column("end_window", pa.array(ends, pa.int64()))
+
+    ids = [window_id(series_id, s, e) for s, e in zip(starts, ends, strict=True)]
+    return data, columns, ids
+
+
+def window_starts(
+    length: int, windows: ConsecutiveWindowsConfig | IndependentWindowsConfig, series_id: str
+) -> list[int]:
+    """The window starts of one series, per the windows' mode.
+
+    Args:
+        length: Steps in the series.
+        windows: How windows are cut.
+        series_id: The series identifier, which seeds an ``independent`` draw.
+
+    Returns:
+        The sorted starts.
+    """
+    if isinstance(windows, IndependentWindowsConfig):
+        return independent_starts(length, windows, series_id)
+    return consecutive_starts(length, windows.window, windows.stride or windows.window)
+
+
+def select_channels(series: np.ndarray, channels: list[int] | None, series_id: str) -> np.ndarray:
+    """Keep the selected channels of one series, in the listed order.
+
+    Args:
+        series: The series, ``(T, C)``.
+        channels: Indices of the channels to keep; ``None`` keeps them all.
+        series_id: The series identifier, for the error message.
+
+    Returns:
+        ``(T, len(channels))``, or the series itself when no channel is
+        selected.
+
+    Raises:
+        ValueError: If a selected channel does not exist in the series.
+    """
+    if channels is None:
+        return series
+    missing = [c for c in channels if c >= series.shape[1]]
+    if missing:
+        raise ValueError(f"series {series_id!r} has {series.shape[1]} channels, no channel {missing}")
+    return series[:, channels]
 
 
 def _series_seed(seed: int, series_id: str) -> list[int]:
@@ -434,20 +556,6 @@ class TimeSeriesDataSelection(DataSelection):
         if not pa.types.is_integer(kind):
             raise ValueError(f"timeseries_parquet: t0_column {name!r} must be an integer step count, got {kind}")
 
-    def _starts(self, length: int, series_id: str) -> list[int]:
-        """The window starts of one series, per the selection's mode.
-
-        Args:
-            length: Steps in the series.
-            series_id: The series identifier.
-
-        Returns:
-            The sorted starts.
-        """
-        if isinstance(self.windows, IndependentWindowsConfig):
-            return independent_starts(length, self.windows, series_id)
-        return consecutive_starts(length, self.windows.window, self.windows.stride or self.windows.window)
-
     @override
     def get_nb_batches(self) -> int:
         """Return the estimated number of batches, from the series lengths.
@@ -475,63 +583,42 @@ class TimeSeriesDataSelection(DataSelection):
             raise
 
     def _cut(
-        self, series_id: str, values: pa.Array | pa.ChunkedArray, index: int, null_t0: bool = False
-    ) -> tuple[np.ndarray, list[int]] | None:
-        """Cut one series into its windows, or count it as a failure.
+        self, series_id: str, values: pa.Array | pa.ChunkedArray, index: int, source: pa.Table, t0: int | None
+    ) -> tuple[np.ndarray, pa.Table, list[str]] | None:
+        """Read one series and cut it with :func:`cut_windows`, or count it as a failure.
+
+        A series shorter than one window yields no window and is not a
+        failure. These are: a null values row, a null ``t0`` when the loader
+        has a ``t0_column``, a series without one of the selected
+        ``channels``, ``independent`` windows that do not fit, and another
+        channel count than the first series (the batch stacks windows of one
+        shape).
 
         Args:
             series_id: The series identifier.
             values: The record batch's Arrow values column.
             index: The row's index in that column.
-            null_t0: The series' ``t0`` is null: it cannot be placed on the
-                clock, so it is a failure.
-
-        A series shorter than one window yields no window and is not a
-        failure; a series without one of the selected ``channels``, or with
-        another channel count than the first one, is (the batch stacks
-        windows of one shape), and so is a series with a null ``t0``.
+            source: The series' other columns, one row.
+            t0: The series' ``t0``; ``None`` when null or without a
+                ``t0_column``.
 
         Returns:
-            The windows ``(n, W, C)`` and their starts, or ``None`` when the
-            series yields no window.
+            What :func:`cut_windows` returns, or ``None`` when the series
+            yields no window.
         """
         try:
-            if null_t0:
+            if self.config.t0_column is not None and t0 is None:
                 raise ValueError(f"series {series_id!r} has a null {self.config.t0_column}")
-            series = self._select_channels(as_series_arrow(values, index), series_id)
-            if self._channels is not None and series.shape[1] != self._channels:
-                raise ValueError(f"series {series_id!r} has {series.shape[1]} channels, expected {self._channels}")
-            starts = self._starts(len(series), series_id)
+            data, columns, ids = cut_windows(
+                as_series_arrow(values, index), series_id, source, self.windows, self.config.channels, t0
+            )
+            if self._channels is not None and data.shape[2] != self._channels:
+                raise ValueError(f"series {series_id!r} has {data.shape[2]} channels, expected {self._channels}")
         except ValueError:
             self._fail_row()
             return None
-        self._channels = series.shape[1]
-        if not starts:
-            return None
-        window = self.windows.window
-        return np.stack([series[s : s + window] for s in starts]), starts
-
-    def _select_channels(self, series: np.ndarray, series_id: str) -> np.ndarray:
-        """Keep the selected channels of one series, in the listed order.
-
-        Args:
-            series: The series, ``(T, C)``.
-            series_id: The series identifier, for the error message.
-
-        Returns:
-            ``(T, len(channels))``, or the series itself when no channel is
-            selected.
-
-        Raises:
-            ValueError: If a selected channel does not exist in the series.
-        """
-        channels = self.config.channels
-        if channels is None:
-            return series
-        missing = [c for c in channels if c >= series.shape[1]]
-        if missing:
-            raise ValueError(f"series {series_id!r} has {series.shape[1]} channels, no channel {missing}")
-        return series[:, channels]
+        self._channels = data.shape[2]
+        return (data, columns, ids) if ids else None
 
     def _windows_of(
         self, record: pa.RecordBatch, row_offset: int, row_indices: list[int] | None = None
@@ -546,7 +633,8 @@ class TimeSeriesDataSelection(DataSelection):
                 fallback ids. Defaults to the unfiltered chunk's positions.
 
         Yields:
-            Per series: its windows ``(n, W, C)`` and their source columns.
+            Per series: its windows ``(n, W, C)`` and their columns, the
+            window ids included as ``window_id`` (taken out by :meth:`_batch`).
         """
         id_column = self.config.id_column
         if id_column:
@@ -555,28 +643,16 @@ class TimeSeriesDataSelection(DataSelection):
             row_ids = row_indices if row_indices is not None else range(row_offset, row_offset + len(record))
         values = record.column(self.config.values_column)
         sources = pa.Table.from_batches([record]).drop([self.config.values_column])
-        series_ids = pa.array([str(r) for r in row_ids], pa.string())
-        if id_column == "series_id":
-            sources = sources.set_column(sources.schema.get_field_index("series_id"), "series_id", series_ids)
-        else:
-            sources = sources.append_column("series_id", series_ids)
-        null_t0 = [False] * len(record)
+        t0s: list[int | None] = [None] * len(record)
         if self.config.t0_column is not None:
-            t0_series = sources.column(self.config.t0_column).cast(pa.int64())
-            null_t0 = t0_series.is_null().to_pylist()
-            sources = sources.drop([self.config.t0_column]).append_column("t0_series", t0_series)
+            t0s = sources.column(self.config.t0_column).cast(pa.int64()).to_pylist()
+            sources = sources.drop([self.config.t0_column])
         for i, series_id in enumerate(row_ids):
-            cut = self._cut(str(series_id), values, i, null_t0=null_t0[i])
+            cut = self._cut(str(series_id), values, i, sources.slice(i, 1), t0s[i])
             if cut is None:
                 continue
-            windows, starts = cut
-            ends = [s + self.windows.window - 1 for s in starts]
-            columns = sources.slice(i, 1).take([0] * len(starts))
-            columns = columns.append_column("start_window", pa.array(starts, pa.int64()))
-            columns = columns.append_column("end_window", pa.array(ends, pa.int64()))
-            ids = [window_id(str(series_id), s, e) for s, e in zip(starts, ends, strict=True)]
-            columns = columns.append_column("window_id", pa.array(ids))
-            yield windows, columns
+            data, columns, ids = cut
+            yield data, columns.append_column("window_id", pa.array(ids, pa.string()))
 
     def _batch(self, data: np.ndarray, columns: pa.Table) -> Batch:
         """Wrap windows and their columns into one generic batch.

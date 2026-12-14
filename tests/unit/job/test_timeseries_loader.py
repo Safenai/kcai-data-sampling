@@ -2,7 +2,8 @@
 
 A small table of three univariate series (20, 7 and 3 steps) is cut into
 windows by both selections. Checked: which windows exist and their key
-(``series_id``, ``t0_series``, ``start_window``, ``end_window``) and how the
+(``series_id``, ``t0_series``, ``start_window``, ``end_window``), what
+``cut_windows`` puts in a window when called on one series, and how the
 key columns are written (``series_id`` always, as text; a dataset column they
 would overwrite is refused; a null ``t0`` is a failure), that ids are opaque and stable, that
 the draw of independent windows is seeded and never depends on the batch
@@ -21,8 +22,10 @@ from kcai_data_sampling_job.dataloaders.api.timeseries import (
     IndependentWindowsConfig,
     TimeSeriesLoaderConfig,
     TimeSeriesParquetDataLoader,
+    ConsecutiveWindowsConfig,
     as_series,
     as_series_arrow,
+    cut_windows,
     independent_starts,
     window_id,
 )
@@ -84,6 +87,60 @@ def _keys(batches: list) -> list[tuple[str, int]]:
         for b in batches
         for sid, start in zip(b.columns["series_id"].to_pylist(), b.columns["start_window"].to_pylist(), strict=True)
     ]
+
+
+def _ett_like_series() -> np.ndarray:
+    """400 steps of 7 channels, ``values[t, c] = 10 * t + c``: a window's content tells its steps and channels."""
+    return 10.0 * np.arange(400)[:, None] + np.arange(7)[None, :]
+
+
+def test_cut_windows_is_what_a_window_holds() -> None:
+    """The docstring's example: the 2nd 168-step week of ``ETTh1``, channel 6 only."""
+    source = pa.table({"series_id": ["ETTh1"], "start": ["2016-07-01 00:00:00"], "freq": ["1h"]})
+    data, columns, ids = cut_windows(
+        _ett_like_series(), "ETTh1", source, ConsecutiveWindowsConfig(window=168), channels=[6]
+    )
+    assert data.shape == (2, 168, 1)
+    assert np.array_equal(data[1, :, 0], 10.0 * np.arange(168, 336) + 6)
+    assert columns.column_names == ["series_id", "start", "freq", "start_window", "end_window"]
+    assert columns.to_pylist()[1] == {
+        "series_id": "ETTh1",
+        "start": "2016-07-01 00:00:00",
+        "freq": "1h",
+        "start_window": 168,
+        "end_window": 335,
+    }
+    assert ids == [window_id("ETTh1", 0, 167), "2ff6750be4c0"]
+
+
+def test_cut_windows_adds_series_id_and_t0_series() -> None:
+    """Without a ``series_id`` source column it is appended; ``t0`` becomes ``t0_series``."""
+    data, columns, _ = cut_windows(
+        _ett_like_series(), "M07", pa.table({"site": ["A"]}), ConsecutiveWindowsConfig(window=100, stride=150), t0=24
+    )
+    assert data.shape == (3, 100, 7)
+    assert columns.column_names == ["site", "series_id", "t0_series", "start_window", "end_window"]
+    assert columns["t0_series"].to_pylist() == [24, 24, 24]
+    assert columns["start_window"].to_pylist() == [0, 150, 300]
+
+
+def test_cut_windows_of_a_short_series_is_empty() -> None:
+    """Shorter than one window: no window, and not an error."""
+    data, columns, ids = cut_windows(
+        _ett_like_series()[:50], "s", pa.table({"site": ["A"]}), ConsecutiveWindowsConfig(window=168)
+    )
+    assert data.shape == (0, 168, 7)
+    assert columns.num_rows == 0
+    assert "start_window" in columns.column_names
+    assert ids == []
+
+
+def test_cut_windows_refuses_a_missing_channel() -> None:
+    """A selected channel the series does not have is an error."""
+    with pytest.raises(ValueError, match="has 7 channels, no channel \\[9\\]"):
+        cut_windows(
+            _ett_like_series(), "s", pa.table({"site": ["A"]}), ConsecutiveWindowsConfig(window=10), channels=[9]
+        )
 
 
 def test_loader_is_registered() -> None:
