@@ -16,8 +16,8 @@ import pytest
 #: Class-level properties per algorithm (the default parameters). Only
 #: ``level_shift`` (a constant offset) is window-consistent by default: every
 #: other algorithm counts time, or draws its randomness, from each window's
-#: start. ``drift`` and ``add_sinusoid`` become window-consistent with
-#: ``clock: series`` (checked below).
+#: start. ``drift``, ``add_sinusoid``, ``jitter`` and ``impulse_noise`` become
+#: window-consistent with ``clock: series`` (checked below).
 EXPECTED = {
     "low_pass": {"window_consistent": False},
     "add_sinusoid": {"window_consistent": False},
@@ -69,6 +69,9 @@ CONSISTENT_CASES = [
     ("level_shift", {"offset": -0.7}),
     ("drift", {"slope": 0.3, "clock": "series"}),
     ("add_sinusoid", {"frequency": 0.07, "amplitude": 2.0, "phase": 0.4, "clock": "series"}),
+    ("jitter", {"sigma": 0.5, "clock": "series"}),
+    ("impulse_noise", {"rate": 0.2, "amplitude": 3.0, "clock": "series"}),
+    ("impulse_noise", {"rate": 0.2, "amplitude": 0.5, "mode": "multiplicative", "clock": "series"}),
 ]
 
 #: Step 0 of the series on the shared clock, for the behaviour check.
@@ -81,7 +84,7 @@ def _windows(data: np.ndarray, start: int) -> TimeSeriesBatch:
         name="check",
         dataset="unit",
         ids=[f"w{start}"],
-        columns=pa.table({"t0_series": [T0_SERIES], "start_window": [start]}),
+        columns=pa.table({"series_id": ["s"], "t0_series": [T0_SERIES], "start_window": [start]}),
         data=data,
     )
 
@@ -111,10 +114,11 @@ def test_window_consistent_declaration_holds(name: str, params: dict) -> None:
     """A window transformed alone equals the same steps of the transformed series.
 
     Both go through ``apply_batch`` with the key columns the loader emits
-    (``start_window``, ``t0_series``), on a series that does not start at the
-    clock's origin.
+    (``series_id``, ``start_window``, ``t0_series``), on a series that does
+    not start at the clock's origin. The window ids differ, so a stochastic
+    algorithm passes only if its draw does not depend on them.
     """
-    algorithm = _package_algorithms()[name](params)
+    algorithm = _package_algorithms()[name]({**params, "seed": 0})
     assert algorithm.describe()["properties"]["window_consistent"] is True
     series = np.random.default_rng(0).normal(size=(1, 64, 2))
     whole = algorithm.apply_batch(_windows(series, start=0))
@@ -123,7 +127,7 @@ def test_window_consistent_declaration_holds(name: str, params: dict) -> None:
         assert np.allclose(window, whole[:, start:end])
 
 
-@pytest.mark.parametrize("name", ["drift", "add_sinusoid"])
+@pytest.mark.parametrize("name", ["drift", "add_sinusoid", "jitter", "impulse_noise"])
 def test_the_clock_decides_window_consistency(name: str) -> None:
     """Window-consistent on the series clock only; the default clock is the window's."""
     cls = _package_algorithms()[name]

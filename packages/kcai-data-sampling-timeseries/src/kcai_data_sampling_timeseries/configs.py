@@ -258,6 +258,10 @@ class ImpulseNoiseTransformationConfig(TransformationConfig):
         amplitude: Size of a spike, ``>= 0`` (signal units when additive, a
             relative change when multiplicative), or a sweep.
         mode: ``additive`` (default) or ``multiplicative``.
+        clock: ``window`` (default): each window draws its own spikes.
+            ``series``: the spikes are drawn by position on the series clock
+            (``t0_series + start_window``), per series, so overlapping
+            windows agree.
     """
 
     type: Literal["impulse_noise"] = "impulse_noise"
@@ -267,6 +271,10 @@ class ImpulseNoiseTransformationConfig(TransformationConfig):
     amplitude: float | SweepConfig = Field(description="Size of a spike, >= 0; a SweepConfig expands it.")
     mode: Literal["additive", "multiplicative"] = Field(
         default="additive", description="additive: x + n; multiplicative: x * (1 + n)."
+    )
+    clock: Literal["window", "series"] = Field(
+        default="window",
+        description="Where the spikes are drawn: per window, or by position on the series clock, per series.",
     )
 
     @model_validator(mode="after")
@@ -290,11 +298,19 @@ class JitterTransformationConfig(TransformationConfig):
     Attributes:
         sigma: Standard deviation of the added noise, in the units of the
             signal, ``>= 0``, or a sweep.
+        clock: ``window`` (default): each window draws its own noise.
+            ``series``: the noise is drawn by position on the series clock
+            (``t0_series + start_window``), per series, so overlapping
+            windows agree.
     """
 
     type: Literal["jitter"] = "jitter"
     sigma: float | SweepConfig = Field(
         description="Noise standard deviation in signal units, >= 0; a SweepConfig expands it.",
+    )
+    clock: Literal["window", "series"] = Field(
+        default="window",
+        description="Where the noise is drawn: per window, or by position on the series clock, per series.",
     )
 
     @model_validator(mode="after")

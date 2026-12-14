@@ -11,7 +11,13 @@ counted from the reference shared by the series (``t0_series`` is 0 when the
 loader has no ``t0_column``), and the series it was cut from
 (``series_id``). An algorithm with ``clock: series`` counts its time on
 that clock, so windows transformed separately agree on the steps they share.
+A stochastic one also draws its randomness by position on that clock, from a
+key per series (:meth:`TimeSeriesTransformation.positional_keys`), instead of
+from a generator per window.
 """
+
+import hashlib
+import json
 
 from kcai_data_sampling_core.api.selection import Batch
 from kcai_data_sampling_core.api.unary import UnaryTransformation
@@ -97,6 +103,10 @@ class TimeSeriesTransformation(UnaryTransformation):
     def apply_batch(self, batch: Batch) -> np.ndarray:
         """Call :meth:`apply_at` with each window's position on the chosen clock.
 
+        On the series clock, a stochastic algorithm is called through
+        :meth:`apply_on_clock` instead, with one positional key per window
+        (from its ``series_id``) in place of a generator per window.
+
         Args:
             batch: The decoded window batch.
 
@@ -105,9 +115,52 @@ class TimeSeriesTransformation(UnaryTransformation):
         """
         if self.params.get("clock", "window") == "series":
             origins = series_origins(batch)
+            if self.stochastic:
+                return self.apply_on_clock(batch.data, self.positional_keys(series_ids(batch)), origins)
         else:
             origins = np.zeros(len(batch), dtype=np.int64)
         return self.apply_at(batch.data, self.rngs(batch.ids), origins)
+
+    def positional_keys(self, series: list[str]) -> list[int]:
+        """One positional key per window: the seed, its series and the parameters.
+
+        Windows of one series get the same key, so they read the same
+        positional stream; another series, seed or parameter value (a swept
+        variant) gets another. The parameters include ``clock``, so these
+        keys never coincide with a ``clock: window`` draw.
+
+        Args:
+            series: Each window's ``series_id``.
+
+        Returns:
+            One Philox key per window, in ``[0, 2**128)``.
+        """
+        assert self.seed is not None
+        params_key = json.dumps(self.params, sort_keys=True, default=str)
+        return [
+            int.from_bytes(hashlib.sha1(f"{self.seed}::{s}::{params_key}".encode()).digest()[:16], "big")
+            for s in series
+        ]
+
+    def apply_on_clock(self, xs: np.ndarray, keys: list[int], origins: np.ndarray) -> np.ndarray:
+        """Map the windows of a stochastic algorithm, drawing by position on the series clock.
+
+        Only an algorithm that offers ``clock: series`` and draws randomness
+        implements it.
+
+        Args:
+            xs: Batch of windows shaped ``(B, W, C)``, floating point.
+            keys: One positional key per window (see :meth:`positional_keys`).
+            origins: Position of each window's first step on the series clock,
+                shape ``(B,)``.
+
+        Returns:
+            The transformed batch, same shape.
+
+        Raises:
+            NotImplementedError: If the algorithm has no positional draw.
+        """
+        raise NotImplementedError(f"{self.algorithm}: no draw on the series clock")
 
     def apply_at(
         self,
