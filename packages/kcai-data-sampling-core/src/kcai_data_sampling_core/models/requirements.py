@@ -13,11 +13,11 @@ does not meet it is refused at load (``SamplingInterfaceConfig``), naming each
 such transformation and why. Without a requirement, nothing is checked.
 """
 
-from typing import Any
+from typing import Any, Literal, get_args, get_origin
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
 
-from kcai_data_sampling_core.api.transformation import Transformation
+from kcai_data_sampling_core.api.transformation import JOB_KEYS, Transformation
 
 
 def _registered_property_fields() -> dict[str, list[Any]]:
@@ -96,7 +96,9 @@ class RequirementsConfig(BaseModel):
 
         Returns:
             One readable line per unmet transformation, naming each failed
-            property; empty when every transformation meets them.
+            property and, when changing one parameter would meet the
+            requirements, which (see :meth:`fixes`); empty when every
+            transformation meets them.
         """
         lines = []
         for name, algorithm, params in transformations:
@@ -108,5 +110,52 @@ class RequirementsConfig(BaseModel):
                 elif declared[prop] != required:
                     reasons.append(f"{prop} is {declared[prop]!r}, required {required!r}")
             if reasons:
-                lines.append(f"{name} ({algorithm.algorithm}): {', '.join(reasons)}")
+                line = f"{name} ({algorithm.algorithm}): {', '.join(reasons)}"
+                fixes = self.fixes(algorithm, params)
+                if fixes:
+                    line += f"; to meet it, set {' or '.join(fixes)}"
+                lines.append(line)
         return lines
+
+    def met_by(self, properties: dict[str, Any]) -> bool:
+        """Do these property values meet every required one?
+
+        Args:
+            properties: Property values, as :meth:`Transformation.properties_for`
+                gives them.
+
+        Returns:
+            Whether each required property is declared with the required value.
+        """
+        return all(prop in properties and properties[prop] == required for prop, required in self.properties.items())
+
+    def fixes(self, algorithm: type[Transformation], params: dict[str, Any]) -> list[str]:
+        """The single parameter changes that would make a transformation meet the requirements.
+
+        Only the parameters with a fixed set of choices (a ``Literal`` field of
+        the algorithm's ``Config``) are tried, one at a time: they are the
+        ones a property may depend on, since they cannot be swept. Each other
+        choice is given to :meth:`Transformation.properties_for`, so the
+        suggestion comes from the same code that decides the property.
+
+        Args:
+            algorithm: The algorithm class.
+            params: The transformation's parameters (no job keys); a missing
+                parameter takes its default.
+
+        Returns:
+            Each change as ``"name: value"``, in field order; empty when no
+            single change meets the requirements.
+        """
+        config = algorithm.Config
+        if config is None:
+            return []
+        fixes = []
+        for field_name, field in config.model_fields.items():
+            if field_name in JOB_KEYS or get_origin(field.annotation) is not Literal:
+                continue
+            current = params.get(field_name, field.default)
+            for choice in get_args(field.annotation):
+                if choice != current and self.met_by(algorithm.properties_for({**params, field_name: choice})):
+                    fixes.append(f"{field_name}: {choice!r}")
+        return fixes

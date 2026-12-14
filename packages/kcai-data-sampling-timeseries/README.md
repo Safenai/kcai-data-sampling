@@ -19,8 +19,9 @@ handled by the job package.
 Every method declares one **property**, recorded on each ledger row
 (`properties` column): `window_consistent` — does transforming a window give
 the same values as transforming the whole series and cutting the window out?
-Only then do adjacent or overlapping windows, transformed separately, stay
-continuous with each other.
+In mathematical terms, the transformation commutes with windowing. Only then do
+adjacent or overlapping windows, transformed separately, stay continuous with
+each other.
 
 - `low_pass` — keep the frequencies at or below `cutoff`, zero the others (ideal
   FFT filter along time). Deterministic, not reversible. Global support: the
@@ -169,8 +170,13 @@ refusal names each such transformation:
 
 ```text
 transformations that do not meet operations.requires:
-  - ramp (drift): window_consistent is False, required True
+  - ramp (drift): window_consistent is False, required True; to meet it, set clock: 'series'
+  - smoothing (low_pass): window_consistent is False, required True
 ```
+
+When changing one parameter would meet the requirement, the line says which:
+here, `drift` on the series clock. No parameter makes `low_pass`
+window-consistent today, so its line has no suggestion.
 
 See the core package for how requirements are checked.
 

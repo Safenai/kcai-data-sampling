@@ -73,8 +73,12 @@ property must be declared by an installed package, and its value must have the
 property's type (`true`, not `"true"`). A transformation that does not meet
 the requirement refuses the configuration, with one line per transformation
 and the reason; a method whose package does not declare the property cannot
-guarantee it, so it is refused too. A requirement is not negotiable: there is
-no option to run without it. Without `requires`, nothing is checked.
+guarantee it, so it is refused too. When changing one parameter with a fixed
+set of choices (a `Literal` field of the method's config) would meet the
+requirement, the line suggests it (`to meet it, set clock: 'series'`): the
+suggestion is computed with the method's own `property_values`, so it is never
+out of step with what the method declares. A requirement is not negotiable:
+there is no option to run without it. Without `requires`, nothing is checked.
 
 ## Install
 

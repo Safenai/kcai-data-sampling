@@ -7,7 +7,7 @@ package does not declare the property at all, and the ``operations`` block is
 refused at load when one does.
 """
 
-from typing import Any
+from typing import Any, Literal
 
 from kcai_data_sampling_core.api.transformation import Transformation
 from kcai_data_sampling_core.models.interfaces import SamplingInterfaceConfig
@@ -48,6 +48,23 @@ class _Modal(Transformation):
     @classmethod
     def property_values(cls, params):
         return {"window_consistent": params.get("mode") == "series"}
+
+
+class _ModalConfig(BaseModel):
+    """A parameter with a fixed set of choices, and one without."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["configured"] = "configured"
+    mode: Literal["window", "series", "other"] = "window"
+    level: float = 0.0
+
+
+class _Configured(_Modal):
+    """``_Modal`` with a config schema: its ``mode`` choices can be tried."""
+
+    algorithm = "configured"
+    Config = _ModalConfig
 
 
 def test_an_empty_block_requires_nothing() -> None:
@@ -144,3 +161,37 @@ def test_a_parameter_can_make_a_transformation_meet_the_requirements() -> None:
     SamplingInterfaceConfig.model_validate(_operations([{"type": "drift", "slope": 0.1, "clock": "series"}], requires))
     with pytest.raises(ValidationError, match="drift"):
         SamplingInterfaceConfig.model_validate(_operations([{"type": "drift", "slope": 0.1}], requires))
+
+
+def test_unmet_suggests_the_parameter_change_that_meets_the_requirements() -> None:
+    """Only the choice that meets the requirement is suggested, not the other one."""
+    requirements = RequirementsConfig.model_validate({"properties": {"window_consistent": True}})
+    assert requirements.unmet([("w", _Configured, {"mode": "window", "level": 0.0})]) == [
+        "w (configured): window_consistent is False, required True; to meet it, set mode: 'series'"
+    ]
+
+
+def test_a_missing_parameter_takes_its_default_for_the_suggestion() -> None:
+    """With ``mode`` left out, it is ``window``, and ``series`` is suggested."""
+    requirements = RequirementsConfig.model_validate({"properties": {"window_consistent": True}})
+    assert requirements.fixes(_Configured, {}) == ["mode: 'series'"]
+
+
+def test_no_suggestion_without_a_config_or_a_choice_that_works() -> None:
+    """No schema to read choices from, or no choice that meets it: the line stays as it is."""
+    requirements = RequirementsConfig.model_validate({"properties": {"window_consistent": True}})
+    assert requirements.fixes(_Modal, {"mode": "window"}) == []
+    assert requirements.fixes(_Inconsistent, {}) == []
+
+
+def test_the_refusal_says_how_to_make_drift_window_consistent() -> None:
+    """A real algorithm: ``drift`` is told to use the series clock; ``low_pass`` gets no hint."""
+    block = _operations(
+        [{"name": "ramp", "type": "drift", "slope": 0.1}, {"type": "low_pass", "cutoff": 0.1}],
+        {"properties": {"window_consistent": True}},
+    )
+    with pytest.raises(ValidationError) as refused:
+        SamplingInterfaceConfig.model_validate(block)
+    lines = refused.value.errors()[0]["msg"].splitlines()
+    assert "  - ramp (drift): window_consistent is False, required True; to meet it, set clock: 'series'" in lines
+    assert "  - low_pass (low_pass): window_consistent is False, required True" in lines
