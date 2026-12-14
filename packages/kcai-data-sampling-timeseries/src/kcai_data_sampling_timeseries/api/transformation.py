@@ -7,8 +7,9 @@ does not declare it.
 
 The base also gives an algorithm each window's position on the **series
 clock**: ``t0_series + start_window``, the step of the window's first step
-counted from step 0 of the earliest series (``t0_series`` is 0 when the loader
-has no ``t0_column``). An algorithm with ``clock: series`` counts its time on
+counted from the reference shared by the series (``t0_series`` is 0 when the
+loader has no ``t0_column``), and the series it was cut from
+(``series_id``). An algorithm with ``clock: series`` counts its time on
 that clock, so windows transformed separately agree on the steps they share.
 """
 
@@ -60,6 +61,26 @@ def series_origins(batch: Batch) -> np.ndarray:
     if "t0_series" in names:
         origins = origins + np.asarray(batch.columns.column("t0_series").to_pylist(), dtype=np.int64)
     return origins
+
+
+def series_ids(batch: Batch) -> list[str]:
+    """The series each window was cut from: its ``series_id`` column.
+
+    Args:
+        batch: Windows with their key columns, as the ``timeseries_parquet``
+            loader emits them.
+
+    Returns:
+        One series id per window, as text.
+
+    Raises:
+        ValueError: If the batch has no ``series_id`` column.
+    """
+    if "series_id" not in batch.columns.column_names:
+        raise ValueError(
+            "this transformation needs each window's series_id column (the timeseries_parquet loader provides it)"
+        )
+    return [str(s) for s in batch.columns.column("series_id").to_pylist()]
 
 
 class TimeSeriesTransformation(UnaryTransformation):

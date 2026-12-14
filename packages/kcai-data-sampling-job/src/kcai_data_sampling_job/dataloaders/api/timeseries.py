@@ -19,10 +19,14 @@ ever sees the selected channels. Each ``load_batch_size`` windows become one
 generic core :class:`Batch` ``(B, W, C)`` float64, with the time-series space declared inline
 (``("time", "channel")``, no value range) — ``-job`` depends on core only.
 The source columns of the series are repeated on each of its windows, plus
+``series_id`` (the value of ``id_column`` as text, or the row index when there
+is no ``id_column``: the same value the window id is built from),
 ``start_window`` and ``end_window`` (first and last step, inclusive). The
 column named by ``t0_column``, when set, is carried as ``t0_series``: the
-series' step 0, counted in steps from the step 0 of the earliest series (which
-has ``t0_series = 0``). ``series_id``, ``t0_series``, ``start_window`` and
+series' step 0, in steps from a reference shared by every series of the
+dataset; a series whose ``t0`` is null cannot be placed and counts as a
+failure. A dataset column that one of these names would overwrite is refused.
+``series_id``, ``t0_series``, ``start_window`` and
 ``end_window`` are the window's key: every relation between two windows (same
 series, overlap, order and lag, simultaneity) is computed from it, in steps,
 never stored. A window's id is opaque, a hash of ``(series, start, end)``:
@@ -57,6 +61,10 @@ SAMPLE_AXES = ("time", "channel")
 
 #: Rows per Arrow read batch; output batches are governed by ``load_batch_size``.
 ARROW_ROW_BATCH_SIZE = 1024
+
+#: The key columns the loader writes on each window, so no dataset column may
+#: bear their names (except the ``id_column`` or ``t0_column`` they come from).
+KEY_COLUMNS = ("series_id", "t0_series", "start_window", "end_window")
 
 
 class ConsecutiveWindowsConfig(BaseModel):
@@ -106,8 +114,8 @@ class TimeSeriesLoaderConfig(DataLoaderConfig):
         type: Pinned to ``timeseries_parquet``.
         values_column: The column holding each series' values.
         t0_column: The integer column holding each series' step 0, in steps
-            from the step 0 of the earliest series; carried as ``t0_series``.
-            ``None`` when the series share no clock.
+            from a reference shared by every series of the dataset; carried
+            as ``t0_series``. ``None`` when the series share no clock.
         channels: Indices of the channels each window keeps, in that order,
             distinct and ``>= 0``; ``None`` keeps them all.
         windows: How windows are cut from each series.
@@ -370,6 +378,7 @@ class TimeSeriesDataSelection(DataSelection):
         del columns_list
         self.filter_expr = self._build_filter_expr()
         self._parquet = pq.ParquetDataset(self.config.path, filters=self.filter_expr)
+        self._check_key_columns(self._parquet.schema)
         self._check_t0_column(self._parquet.schema)
         if "n_steps" in self._parquet.schema.names:
             lengths = self._parquet.read(["n_steps"]).column("n_steps").to_pylist()
@@ -384,6 +393,28 @@ class TimeSeriesDataSelection(DataSelection):
                 ):
                     counts = pc.list_value_length(batch.column(0))
                     self._lengths.extend(int(n or 0) for n in counts.to_pylist())
+
+    def _check_key_columns(self, schema: pa.Schema) -> None:
+        """Refuse a dataset column that a key column written by the loader would overwrite.
+
+        ``series_id`` may be the ``id_column`` itself, and ``t0_series`` the
+        ``t0_column`` itself: the loader then writes the same values back.
+
+        Args:
+            schema: The dataset schema.
+
+        Raises:
+            ValueError: If the dataset has a column named like a key column
+                and it is not the column that key is read from.
+        """
+        sources = {"series_id": self.config.id_column, "t0_series": self.config.t0_column}
+        for name in KEY_COLUMNS:
+            if name in schema.names and name != self.config.values_column and sources.get(name) != name:
+                hint = " or set id_column: series_id" if name == "series_id" else ""
+                raise ValueError(
+                    f"timeseries_parquet: the dataset has a column {name!r}, which the loader writes on "
+                    f"each window; rename it{hint}"
+                )
 
     def _check_t0_column(self, schema: pa.Schema) -> None:
         """Check that ``t0_column``, when set, is an integer column.
@@ -444,7 +475,7 @@ class TimeSeriesDataSelection(DataSelection):
             raise
 
     def _cut(
-        self, series_id: str, values: pa.Array | pa.ChunkedArray, index: int
+        self, series_id: str, values: pa.Array | pa.ChunkedArray, index: int, null_t0: bool = False
     ) -> tuple[np.ndarray, list[int]] | None:
         """Cut one series into its windows, or count it as a failure.
 
@@ -452,17 +483,21 @@ class TimeSeriesDataSelection(DataSelection):
             series_id: The series identifier.
             values: The record batch's Arrow values column.
             index: The row's index in that column.
+            null_t0: The series' ``t0`` is null: it cannot be placed on the
+                clock, so it is a failure.
 
         A series shorter than one window yields no window and is not a
         failure; a series without one of the selected ``channels``, or with
         another channel count than the first one, is (the batch stacks
-        windows of one shape).
+        windows of one shape), and so is a series with a null ``t0``.
 
         Returns:
             The windows ``(n, W, C)`` and their starts, or ``None`` when the
             series yields no window.
         """
         try:
+            if null_t0:
+                raise ValueError(f"series {series_id!r} has a null {self.config.t0_column}")
             series = self._select_channels(as_series_arrow(values, index), series_id)
             if self._channels is not None and series.shape[1] != self._channels:
                 raise ValueError(f"series {series_id!r} has {series.shape[1]} channels, expected {self._channels}")
@@ -520,11 +555,18 @@ class TimeSeriesDataSelection(DataSelection):
             row_ids = row_indices if row_indices is not None else range(row_offset, row_offset + len(record))
         values = record.column(self.config.values_column)
         sources = pa.Table.from_batches([record]).drop([self.config.values_column])
+        series_ids = pa.array([str(r) for r in row_ids], pa.string())
+        if id_column == "series_id":
+            sources = sources.set_column(sources.schema.get_field_index("series_id"), "series_id", series_ids)
+        else:
+            sources = sources.append_column("series_id", series_ids)
+        null_t0 = [False] * len(record)
         if self.config.t0_column is not None:
             t0_series = sources.column(self.config.t0_column).cast(pa.int64())
+            null_t0 = t0_series.is_null().to_pylist()
             sources = sources.drop([self.config.t0_column]).append_column("t0_series", t0_series)
         for i, series_id in enumerate(row_ids):
-            cut = self._cut(str(series_id), values, i)
+            cut = self._cut(str(series_id), values, i, null_t0=null_t0[i])
             if cut is None:
                 continue
             windows, starts = cut

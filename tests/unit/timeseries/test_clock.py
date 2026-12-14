@@ -7,7 +7,7 @@ keeps each window on its own clock, as before.
 """
 
 from kcai_data_sampling_timeseries.api.selection import TimeSeriesBatch
-from kcai_data_sampling_timeseries.api.transformation import series_origins
+from kcai_data_sampling_timeseries.api.transformation import series_ids, series_origins
 from kcai_data_sampling_timeseries.api.transformations.add_sinusoid import AddSinusoid
 from kcai_data_sampling_timeseries.api.transformations.drift import Drift
 from kcai_data_sampling_timeseries.transformations.drift import drift
@@ -42,6 +42,17 @@ def test_origins_need_the_window_start() -> None:
     """Windows without their key columns cannot be placed on the clock."""
     with pytest.raises(ValueError, match="needs each window's start_window"):
         series_origins(_batch({"tag": ["x", "y", "z"]}))
+
+
+def test_series_ids_read_the_series_id_column() -> None:
+    """Each window's series, as text."""
+    assert series_ids(_batch({"series_id": ["ETTh1", "ETTh1", "ETTh2"]})) == ["ETTh1", "ETTh1", "ETTh2"]
+
+
+def test_series_ids_need_the_series_id_column() -> None:
+    """Windows without ``series_id`` cannot tell their series."""
+    with pytest.raises(ValueError, match="needs each window's series_id"):
+        series_ids(_batch({"start_window": [0, 4, 8]}))
 
 
 def test_the_window_clock_is_the_previous_behaviour() -> None:

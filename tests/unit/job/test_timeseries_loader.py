@@ -2,7 +2,9 @@
 
 A small table of three univariate series (20, 7 and 3 steps) is cut into
 windows by both selections. Checked: which windows exist and their key
-(``series_id``, ``t0_series``, ``start_window``, ``end_window``), that ids are opaque and stable, that
+(``series_id``, ``t0_series``, ``start_window``, ``end_window``) and how the
+key columns are written (``series_id`` always, as text; a dataset column they
+would overwrite is refused; a null ``t0`` is a failure), that ids are opaque and stable, that
 the draw of independent windows is seeded and never depends on the batch
 size, that overlap is refused when asked, how a bad series counts, and that
 every batch declares the window space and carries the source columns.
@@ -35,15 +37,16 @@ from tests.utils.configs import build_config
 LENGTHS = {"a": 20, "b": 7, "c": 3}
 
 
-def _write_series(path: Path, rows: dict[str, list] | None = None) -> Path:
+def _write_series(path: Path, rows: dict[str, list] | None = None, id_name: str = "series_id") -> Path:
     """Write one series per row: ``values[t] = 100 * series_index + t``.
 
     The values encode their own position, so a window's content tells which
-    series and which steps it was cut from.
+    series and which steps it was cut from. ``id_name`` names the column of
+    the series names.
     """
     if rows is None:
         rows = {sid: [100.0 * i + t for t in range(n)] for i, (sid, n) in enumerate(LENGTHS.items())}
-    table = pa.table({"series_id": list(rows), "values": list(rows.values()), "site": ["x"] * len(rows)})
+    table = pa.table({id_name: list(rows), "values": list(rows.values()), "site": ["x"] * len(rows)})
     pq.write_table(table, path)
     return path
 
@@ -158,14 +161,41 @@ def test_batches_declare_the_window_space_and_carry_columns(tmp_path: Path) -> N
     assert first.columns.column("end_window").to_pylist() == [3, 7, 11, 15]
 
 
-def test_t0_column_is_carried_as_t0_series(tmp_path: Path) -> None:
-    """Each series' step 0, in steps from the earliest series, null allowed, reaches its windows."""
-    path = _write_series(tmp_path / "s.parquet")
-    table = pq.read_table(path).append_column("offset", pa.array([0, None, 30], pa.int32()))
+def _write_offsets(path: Path, offsets: list[int | None]) -> Path:
+    """Write the series of :func:`_write_series` with an ``offset`` column (each series' ``t0``)."""
+    _write_series(path)
+    table = pq.read_table(path).append_column("offset", pa.array(offsets, pa.int32()))
     pq.write_table(table, path)
+    return path
+
+
+def test_t0_column_is_carried_as_t0_series(tmp_path: Path) -> None:
+    """Each series' step 0, in steps from a shared reference, reaches its windows."""
+    path = _write_offsets(tmp_path / "s.parquet", [0, 30, 50])
     batches = _batches(path, {"mode": "consecutive", "window": 4}, t0_column="offset")
     assert batches[0].columns.column_names == ["series_id", "site", "t0_series", "start_window", "end_window"]
-    assert [t for b in batches for t in b.columns["t0_series"].to_pylist()] == [0] * 5 + [None]
+    assert [t for b in batches for t in b.columns["t0_series"].to_pylist()] == [0] * 5 + [30]
+
+
+def test_series_with_a_null_t0_is_a_failure(tmp_path: Path) -> None:
+    """A null ``t0`` cannot be placed on the clock: the series is skipped and counted."""
+    path = _write_offsets(tmp_path / "s.parquet", [0, None, 50])
+    loader = TimeSeriesParquetDataLoader(
+        "sensors", _loader_config(path, {"mode": "consecutive", "window": 4}, t0_column="offset")
+    )
+    (selection,) = loader.get_selections()
+    selection.bootstrap(None)
+    assert {k[0] for k in _keys(list(selection))} == {"a"}
+    assert selection.failures == 1
+
+
+def test_fail_fast_raises_on_a_null_t0(tmp_path: Path) -> None:
+    """Under ``fail_fast`` a null ``t0`` aborts the read."""
+    path = _write_offsets(tmp_path / "s.parquet", [0, None, 50])
+    with pytest.raises(ValueError, match="series 'b' has a null offset"):
+        _batches(
+            path, {"mode": "consecutive", "window": 4}, t0_column="offset", errors={"on_decode_failure": "fail_fast"}
+        )
 
 
 @pytest.mark.parametrize(("t0_column", "match"), [("missing", "not in the dataset"), ("site", "integer step count")])
@@ -304,22 +334,74 @@ def test_filters_select_series(tmp_path: Path) -> None:
 
 
 def test_ids_fall_back_to_the_row_index(tmp_path: Path) -> None:
-    """Without ``id_column`` the series id, hashed into the window id, is its row index."""
-    path = _write_series(tmp_path / "s.parquet")
+    """Without ``id_column`` the series id, hashed into the window id and written as ``series_id``, is its row index."""
+    path = _write_series(tmp_path / "s.parquet", id_name="name")
     config = _loader_config(path, {"mode": "consecutive", "window": 7}).model_copy(update={"id_column": None})
     (selection,) = TimeSeriesParquetDataLoader("sensors", config).get_selections()
     selection.bootstrap(None)
-    assert _ids(list(selection)) == [window_id("0", 0, 6), window_id("0", 7, 13), window_id("1", 0, 6)]
+    batches = list(selection)
+    assert _ids(batches) == [window_id("0", 0, 6), window_id("0", 7, 13), window_id("1", 0, 6)]
+    assert _keys(batches) == [("0", 0), ("0", 7), ("1", 0)]
+
+
+def test_series_id_is_written_from_another_id_column(tmp_path: Path) -> None:
+    """``id_column: name``: ``series_id`` holds the names, and ``name`` stays as it is."""
+    path = _write_series(tmp_path / "s.parquet", id_name="name")
+    batches = _batches(path, {"mode": "consecutive", "window": 7}, id_column="name")
+    assert batches[0].columns.column_names == ["name", "site", "series_id", "start_window", "end_window"]
+    assert _keys(batches) == [("a", 0), ("a", 7), ("b", 0)]
+    assert batches[0].columns["name"].to_pylist() == ["a", "a", "b"]
+    assert _ids(batches)[0] == window_id("a", 0, 6)
+
+
+def test_series_id_is_text_whatever_the_id_type(tmp_path: Path) -> None:
+    """An integer ``id_column`` is written as text, the value the window id is built from."""
+    table = pa.table({"series_id": [7, 8], "values": [[0.0, 1.0], [2.0, 3.0]]})
+    path = tmp_path / "s.parquet"
+    pq.write_table(table, path)
+    batches = _batches(path, {"mode": "consecutive", "window": 2})
+    assert batches[0].columns.schema.field("series_id").type == pa.string()
+    assert _keys(batches) == [("7", 0), ("8", 0)]
+    assert _ids(batches) == [window_id("7", 0, 1), window_id("8", 0, 1)]
+
+
+@pytest.mark.parametrize(
+    ("column", "extra", "match"),
+    [
+        ("series_id", {"id_column": "name"}, "column 'series_id'.*or set id_column: series_id"),
+        ("series_id", {"id_column": None}, "column 'series_id'.*or set id_column: series_id"),
+        ("start_window", {"id_column": "name"}, "column 'start_window'.*rename it$"),
+        ("t0_series", {"id_column": "name"}, "column 't0_series'"),
+    ],
+)
+def test_a_dataset_column_named_like_a_key_column_is_refused(
+    tmp_path: Path, column: str, extra: dict, match: str
+) -> None:
+    """The loader would overwrite it: the dataset is refused at bootstrap."""
+    path = _write_series(tmp_path / "s.parquet", id_name="name")
+    table = pq.read_table(path).append_column(column, pa.array([1, 2, 3], pa.int64()))
+    pq.write_table(table, path)
+    with pytest.raises(ValueError, match=match):
+        _batches(path, {"mode": "consecutive", "window": 4}, **extra)
+
+
+def test_t0_column_may_already_be_named_t0_series(tmp_path: Path) -> None:
+    """``t0_column: t0_series`` is not a conflict: the loader writes the same values back."""
+    path = _write_series(tmp_path / "s.parquet")
+    table = pq.read_table(path).append_column("t0_series", pa.array([0, 30, 50], pa.int64()))
+    pq.write_table(table, path)
+    batches = _batches(path, {"mode": "consecutive", "window": 4}, t0_column="t0_series")
+    assert [t for b in batches for t in b.columns["t0_series"].to_pylist()] == [0] * 5 + [30]
 
 
 def test_filtered_rows_keep_their_original_row_index(tmp_path: Path) -> None:
     """A filtered-out leading row still advances the fallback id counter."""
-    path = _write_series(tmp_path / "s.parquet")
+    path = _write_series(tmp_path / "s.parquet", id_name="name")
     batches = _batches(
         path,
         {"mode": "consecutive", "window": 7},
         id_column=None,
-        filters=[{"column": "series_id", "values": ["b"]}],
+        filters=[{"column": "name", "values": ["b"]}],
     )
     assert _ids(batches) == [window_id("1", 0, 6)]
     assert np.array_equal(batches[0].data[0][:, 0], np.arange(100.0, 107.0))
@@ -328,13 +410,13 @@ def test_filtered_rows_keep_their_original_row_index(tmp_path: Path) -> None:
 def test_filtered_empty_batch_still_advances_the_row_index(tmp_path: Path) -> None:
     """A batch whose rows all filter out still advances the fallback counter."""
     rows = {sid: [100.0 * i + t for t in range(3)] for i, sid in enumerate(("a", "b", "c"))}
-    path = _write_series(tmp_path / "s.parquet", rows)
+    path = _write_series(tmp_path / "s.parquet", rows, id_name="name")
     batches = _batches(
         path,
         {"mode": "consecutive", "window": 3},
         id_column=None,
         load_batch_size=1,
-        filters=[{"column": "series_id", "values": ["b", "c"]}],
+        filters=[{"column": "name", "values": ["b", "c"]}],
     )
     assert _ids(batches) == [window_id("1", 0, 2), window_id("2", 0, 2)]
     assert np.array_equal(batches[0].data[0][:, 0], rows["b"])
