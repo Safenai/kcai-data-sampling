@@ -1,30 +1,18 @@
 """Plotting functions of the time-series continuity notebook, presentation only.
 
 The notebook keeps everything a user may want to reuse (reading the data,
-cutting windows, the continuity checks, job configs, the ledger); only the
-figures are drawn here.
+cutting windows, transforming them, the continuity checks); only the figures
+are drawn here.
 """
 
 import matplotlib.pyplot as plt
 import numpy as np
-
-#: Floor of the log-scale spectra, so that zeroed frequencies stay on the plot.
-FLOOR = 1e-3
 
 
 def _key(window):
     """``(series_id, start_window, end_window)`` of a one-window batch."""
     row = window.columns.to_pylist()[0]
     return row["series_id"], row["start_window"], row["end_window"]
-
-
-def _spectrum(signal, steps_per_day=24):
-    """Single-sided amplitude spectrum, against frequency in cycles per day."""
-    amplitude = np.abs(np.fft.rfft(signal)) / len(signal)
-    amplitude[1:] *= 2
-    if len(signal) % 2 == 0:
-        amplitude[-1] /= 2
-    return np.fft.rfftfreq(len(signal), 1 / steps_per_day), amplitude
 
 
 def plot_windows(series, series_id, windows, names, shared, join, margin=24):
@@ -86,50 +74,21 @@ def plot_transformed_windows(series, series_id, outputs, mark=None, title="", ma
     plt.show()
 
 
-def plot_stitched(signals, cutoff, join):
-    """Stitched signals over time (left), and their amplitude spectra (right).
-
-    Args:
-        signals: ``{label: 1-D signal}``, all of the same length.
-        cutoff: A cutoff to mark on the spectrum, in cycles per step.
-        join: The step where the stitched windows join.
-    """
-    fig, (ax_t, ax_f) = plt.subplots(1, 2, figsize=(13, 3.2), gridspec_kw={"width_ratios": [3, 2]})
-    for label, signal in signals.items():
-        ax_t.plot(signal, lw=0.9, label=label)
-        frequency, amplitude = _spectrum(signal)
-        ax_f.semilogy(frequency, np.maximum(amplitude, FLOOR), lw=0.9, label=label)
-    length = len(next(iter(signals.values())))
-    ax_t.axvline(join, color="gray", ls="--", lw=0.8)
-    ax_t.set_xlabel("hour of the stitched windows")
-    ax_t.set_ylabel("oil temperature (°C)")
-    ax_t.set_xticks(range(0, length + 1, 24))
-    ax_f.axvline(cutoff * 24, color="gray", ls="--", lw=0.8)
-    ax_f.set_ylim(FLOOR / 2, None)
-    ax_f.set_xlabel("frequency (cycles per day)")
-    ax_f.set_ylabel("amplitude (°C)")
-    ax_f.legend(loc="upper right", fontsize=8)
-    fig.tight_layout()
-    plt.show()
-
-
-def plot_added_by_clock(make, windows, series_id, legend_loc="upper right"):
+def plot_added_by_clock(added, series_id, legend_loc="upper right"):
     """What a transformation adds to each window, at its place, on each clock.
 
     Args:
-        make: Builds the transformation from a clock (``"window"`` or
-            ``"series"``).
-        windows: One-window batches of one series.
+        added: ``{clock: [(window, added values)]}``, one panel per clock
+            (``"window"`` and ``"series"``): the one-window batches of one
+            series, and what the transformation adds to each.
         series_id: The series, for the labels.
         legend_loc: Where the legend goes in the upper panel.
     """
-    fig, axes = plt.subplots(2, 1, figsize=(13, 5), sharex=True)
-    for ax, clock in zip(axes, ("window", "series"), strict=True):
-        transformation = make(clock)
-        for window in windows:
+    fig, axes = plt.subplots(len(added), 1, figsize=(13, 5), sharex=True)
+    for ax, (clock, windows) in zip(axes, added.items(), strict=True):
+        for window, values in windows:
             _, start, end = _key(window)
-            added = transformation.transform(window)[0].x[:, 0] - window.data[0, :, 0]
-            ax.plot(np.arange(start, end + 1), added, lw=1.0, label=f"window starting at hour {start}")
+            ax.plot(np.arange(start, end + 1), values, lw=1.0, label=f"window starting at hour {start}")
         ax.set_title(f"clock: {clock}", loc="left", fontsize=10)
         ax.set_ylabel("added (°C)")
     axes[0].legend(loc=legend_loc, fontsize=8, ncol=3)
