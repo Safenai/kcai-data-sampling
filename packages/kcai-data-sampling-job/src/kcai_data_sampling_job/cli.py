@@ -10,10 +10,12 @@ import argparse
 import inspect
 import logging
 from pathlib import Path
+import re
 from typing import Any
 
 from kcai_data_sampling_core.models.config import JobConfig
 from kcai_data_sampling_core.utils.registry import PluginLoadedRegistry, get_transformations_registry, load_model_source
+from pydantic import ValidationError
 import yaml
 
 from kcai_data_sampling_job.job import SamplingJob
@@ -57,6 +59,11 @@ def execute(arg_list: list[str] | None = None) -> None:
 
     Args:
         arg_list: Command-line arguments (default: ``sys.argv[1:]``).
+
+    Raises:
+        SystemExit: With code 1 when a configuration file is missing, is not
+            valid YAML, or the configuration is refused; the reason is logged,
+            without a traceback.
     """
     args = parse_args(arg_list)
     config: dict[str, Any] = {}
@@ -65,14 +72,14 @@ def execute(arg_list: list[str] | None = None) -> None:
         config_path = Path(config_file).resolve()
         if not config_path.is_file():
             logger.error("Config file does not exist: %s", config_file)
-            return
+            raise SystemExit(1)
         with config_path.open() as stream:
             try:
                 config.update(yaml.safe_load(stream))
             except yaml.YAMLError as exc:
                 logger.error("Failed to parse job configuration: %s", config_file)
                 print(exc)
-                return
+                raise SystemExit(1) from None
 
     if args.save_config:
         save_path = Path(args.save_config).resolve()
@@ -80,7 +87,36 @@ def execute(arg_list: list[str] | None = None) -> None:
         with save_path.open("w") as stream:
             yaml.safe_dump(config, stream)
 
-    run(config)
+    try:
+        run(config)
+    except ValidationError as error:
+        if error.title != JobConfig.__name__:
+            raise
+        logger.error("The job configuration is refused:\n%s", config_errors(error))
+        raise SystemExit(1) from None
+
+
+def config_errors(error: ValidationError) -> str:
+    """The reasons a job configuration is refused, without pydantic's technical details.
+
+    One entry per error: where it is in the configuration, then the message,
+    without the error type, the input dump and the documentation link that
+    pydantic adds.
+
+    Args:
+        error: The error raised when validating the configuration.
+
+    Returns:
+        The reasons, one entry per error, as text.
+    """
+    entries = []
+    for problem in error.errors():
+        where = ".".join(str(part) for part in problem["loc"]) or "configuration"
+        message = problem["msg"].removeprefix("Value error, ")
+        lines = [re.sub(r" \[type=[^\]]*\]", "", line) for line in message.splitlines()]
+        message = "\n".join(line for line in lines if not line.strip().startswith("For further information"))
+        entries.append(f"{where}: {message}")
+    return "\n".join(entries)
 
 
 def _resolve_compute_config(validated: JobConfig) -> dict[str, Any]:
