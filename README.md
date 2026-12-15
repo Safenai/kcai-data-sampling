@@ -201,7 +201,7 @@ The continuity notebook answers one question of the time-series package: do
 two windows of the same series, transformed separately, still agree where they
 meet? It defines window consistency, checks it on ETT, and shows what each
 transformation declares and how `clock: series` makes them agree. Same data as
-the walkthrough:
+the walkthrough.
 
 Open `examples/notebooks/timeseries-continuity.ipynb` in Jupyter (JupyterLab or VS Code)
 and pick the interpreter of the environment you activated as the kernel.
