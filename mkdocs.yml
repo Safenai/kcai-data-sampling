@@ -140,6 +140,7 @@ nav:
   - Examples:
     - Image Walkthrough: examples/notebooks/image-walkthrough.ipynb
     - Time-Series Walkthrough: examples/notebooks/timeseries-walkthrough.ipynb
+    - Time-Series Continuity: examples/notebooks/timeseries-continuity.ipynb
   - Terminology: terminology.md
   - Usages: usages.md
   - Benchmark:
