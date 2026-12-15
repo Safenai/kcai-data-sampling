@@ -185,10 +185,10 @@ forecaster and an anomaly detector on the generated test sets. From a clone,
 with the workspace set up (`uv sync`, see the [developer guide](docs/developer.md)):
 
 ```bash
-uv run python scripts/fetch_ett_sample.py
-uv run --with scikit-learn --with matplotlib --with ipykernel --with jupyterlab \
-    jupyter lab examples/notebooks/timeseries-walkthrough.ipynb
+python scripts/fetch_ett_sample.py
 ```
+Open `examples/notebooks/timeseries-walkthrough.ipynb` in Jupyter (JupyterLab or VS Code)
+and pick the interpreter of the environment you activated as the kernel.
 
 ETT is licensed CC BY-ND 4.0: the data is downloaded by the script, never
 shipped, and no modified data (CSV, parquet, payloads) is committed. The
@@ -203,11 +203,13 @@ meet? It defines window consistency, checks it on ETT, and shows what each
 transformation declares and how `clock: series` makes them agree. Same data as
 the walkthrough:
 
-```bash
-uv run python scripts/fetch_ett_sample.py
-uv run --with matplotlib --with ipykernel --with jupyterlab \
-    jupyter lab examples/notebooks/timeseries-continuity.ipynb
-```
+Open `examples/notebooks/timeseries-continuity.ipynb` in Jupyter (JupyterLab or VS Code)
+and pick the interpreter of the environment you activated as the kernel.
+
+To require continuity from the terminal instead, two shipped configs show a
+configuration refused at load and the fix it suggests:
+[try it from the terminal](packages/kcai-data-sampling-timeseries/README.md#try-it-from-the-terminal)
+in the time-series package README.
 
 ## Companion tool
 

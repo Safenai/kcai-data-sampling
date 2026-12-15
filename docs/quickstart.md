@@ -185,6 +185,15 @@ stays free of their dependencies. Each has its own umbrella extra:
   [time-series package page](packages/kcai-data-sampling-timeseries.md) and
   the [core package page](packages/kcai-data-sampling-core.md).
 
+  Two shipped configs show it: the first is refused and says which parameter
+  would fix it, the second applies the fix and runs (walkthrough and expected
+  output: [try it from the terminal](packages/kcai-data-sampling-timeseries.md#try-it-from-the-terminal)):
+
+  ```bash
+  kcai-data-sampling process -p examples/config/ett-continuity-refused.yaml   # refused, exit code 1
+  kcai-data-sampling process -p examples/config/ett-continuity-accepted.yaml  # runs
+  ```
+
   A demo of two use cases, forecasting and anomaly detection, on the same data:
 
   ```bash

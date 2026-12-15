@@ -174,7 +174,8 @@ window-consistent: `level_shift` always is, `drift`, `add_sinusoid`,
 refusal names each such transformation:
 
 ```text
-transformations that do not meet operations.requires:
+The job configuration is refused:
+operations: transformations that do not meet operations.requires:
   - ramp (drift): window_consistent is False, required True; to meet it, set clock: 'series'
   - smoothing (low_pass): window_consistent is False, required True
 ```
@@ -184,6 +185,54 @@ here, `drift` on the series clock. No parameter makes `low_pass`
 window-consistent today, so its line has no suggestion.
 
 See the core package for how requirements are checked.
+
+#### Try it from the terminal
+
+Two shipped configs, on the ETT sample (`python scripts/fetch_ett_sample.py`
+first), run from the repository root. The first requires window consistency
+from transformations that cannot all give it:
+
+```bash
+kcai-data-sampling process -p examples/config/ett-continuity-refused.yaml
+```
+
+Nothing runs; the command exits with code 1 and says why:
+
+```text
+The job configuration is refused:
+operations: transformations that do not meet operations.requires:
+  - degradation (drift): window_consistent is False, required True; to meet it, set clock: 'series'
+  - probe_noise (jitter): window_consistent is False, required True; to meet it, set clock: 'series'
+  - smoothing (low_pass): window_consistent is False, required True
+```
+
+`recalibration` (`level_shift`) meets the requirement, so it is not listed.
+The second config applies the fix: `clock: series` on `drift` and `jitter`,
+and no `low_pass`:
+
+```bash
+kcai-data-sampling process -p examples/config/ett-continuity-accepted.yaml
+```
+
+It runs and writes one window per transformation and source window
+(`Wrote ledger with 4314 rows`: 3 transformations × 1,438 one-week windows),
+under `examples/outputs/ett-continuity-accepted/`. Every row of the ledger
+records `{"window_consistent": true}` in its `properties` column, and windows
+one day apart agree on their 144 shared hours: the continuity notebook
+(`examples/notebooks/timeseries-continuity.ipynb`) shows how to check it.
+
+The requirement itself is checked too. Each of these changes to
+`ett-continuity-accepted.yaml` is refused, with exit code 1:
+
+| Change | Message |
+|---|---|
+| `window_consistant: true` (a typo) | `unknown property 'window_consistant'; registered properties: ['window_consistent']` |
+| `window_consistent: "true"` (a string) | `property 'window_consistent': invalid required value 'true'` … `Input should be a valid boolean` |
+| a transformation of a package that does not declare the property, e.g. `{name: mirror, type: horizontal_flip}` | `mirror (horizontal_flip): does not declare 'window_consistent'` |
+
+Without `requires`, nothing is checked: `ett-continuity-refused.yaml` without
+its `requires` block runs, and the ledger records `{"window_consistent":
+false}` for `drift`, `jitter` and `low_pass`.
 
 ### The series clock (`clock: series`)
 
