@@ -149,6 +149,19 @@ def test_execute_reports_a_refused_config_without_a_traceback(tmp_path: Path, ca
     assert "For further information" not in caplog.text
 
 
+def test_execute_strips_pydantic_details_quoting_a_list(tmp_path: Path, caplog) -> None:
+    """An input with brackets leaves nothing of pydantic's details in the message."""
+    config = {
+        "operations": {"requires": {"properties": {"window_consistent": [1, 2]}}, "transformations": []},
+    }
+    with pytest.raises(SystemExit):
+        execute(["-p", str(write_yaml(tmp_path / "cfg.yaml", config))])
+
+    assert "invalid required value [1, 2]" in caplog.text
+    assert "Input should be a valid boolean\n" in caplog.text
+    assert "input_type" not in caplog.text
+
+
 def test_run_still_raises_the_validation_error() -> None:
     """``run`` keeps raising for Python callers: only the CLI turns it into a message."""
     with pytest.raises(ValidationError, match="unknown property 'window_consistant'"):

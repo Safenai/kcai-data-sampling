@@ -118,7 +118,8 @@ def config_errors(error: ValidationError) -> str:
     for problem in error.errors():
         where = ".".join(str(part) for part in problem["loc"]) or "configuration"
         message = problem["msg"].removeprefix("Value error, ")
-        lines = [re.sub(r" \[type=[^\]]*\]", "", line) for line in message.splitlines()]
+        # The details end the line; the input they quote may itself hold brackets.
+        lines = [re.sub(r" \[type=.*\]$", "", line) for line in message.splitlines()]
         message = "\n".join(line for line in lines if not line.strip().startswith("For further information"))
         entries.append(f"{where}: {message}")
     return "\n".join(entries)
