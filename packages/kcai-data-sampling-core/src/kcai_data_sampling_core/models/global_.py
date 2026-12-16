@@ -34,7 +34,8 @@ class ComputeConfig(BaseModel):
         device: Device handed to the models whose constructor takes a
             ``device``: ``"auto"`` picks cuda if torch finds a GPU, else cpu.
         progress_bar: Show tqdm progress bars.
-        threads: Number of worker threads for IO.
+        threads: Threads that read the Parquet files. Writing the samples has
+            its own setting, ``operations.outputs.write_threads``.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -50,7 +51,7 @@ class ComputeConfig(BaseModel):
         description="Device the models run on: 'auto' picks cuda if available.",
     )
     progress_bar: bool = Field(default=True, description="Show tqdm progress bars.")
-    threads: int = Field(default=4, gt=0, description="Number of worker threads.")
+    threads: int = Field(default=4, gt=0, description="Number of threads that read the Parquet files.")
 
 
 class ImageErrorsConfig(BaseModel):

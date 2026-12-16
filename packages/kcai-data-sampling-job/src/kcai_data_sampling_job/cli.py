@@ -7,7 +7,8 @@ error/batch overrides.
 """
 
 import argparse
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 import importlib.util
 import inspect
 import logging
@@ -17,6 +18,7 @@ from typing import Any
 
 from kcai_data_sampling_core.models.config import JobConfig
 from kcai_data_sampling_core.utils.registry import PluginLoadedRegistry, get_transformations_registry, load_model_source
+import pyarrow as pa
 from pydantic import ValidationError
 import yaml
 
@@ -145,6 +147,27 @@ def _resolve_compute_config(validated: JobConfig) -> dict[str, Any]:
         "progress_bar": compute.progress_bar if compute else True,
         "threads": compute.threads if compute else 4,
     }
+
+
+@contextmanager
+def _reading_threads(threads: int) -> Iterator[None]:
+    """Give pyarrow this many threads, then put the previous number back.
+
+    A pyarrow read only takes threads on or off; their number is the size of a
+    pool shared by the whole process.
+
+    Args:
+        threads: The number of threads.
+
+    Yields:
+        Nothing; the number holds inside the ``with`` block.
+    """
+    previous = pa.cpu_count()
+    pa.set_cpu_count(threads)
+    try:
+        yield
+    finally:
+        pa.set_cpu_count(previous)
 
 
 def _build_images_error_dict(validated: JobConfig) -> dict[str, str] | None:
@@ -486,7 +509,8 @@ def run(config: dict[str, Any]) -> dict[str, int]:
         exclude_columns=validated.operations.outputs.exclude,
     )
 
-    return job.run()
+    with _reading_threads(compute["threads"]):
+        return job.run()
 
 
 if __name__ == "__main__":

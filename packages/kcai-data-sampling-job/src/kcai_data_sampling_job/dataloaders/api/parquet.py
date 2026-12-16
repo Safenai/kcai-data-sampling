@@ -163,7 +163,7 @@ class ParquetDataSelection(DataSelection):
             name: Selection name.
             path: Path to the parquet file or dataset directory.
             load_batch_size: Rows stepped from the table per batch.
-            threads: Number of reader threads.
+            threads: Number of reader threads; the job sizes pyarrow's pool.
             filters_dict: Optional column → values filter mapping.
             sample_path: ``[{column, prefix}]``; the first entry names the
                 image column and its ``prefix`` for relative-path rows.
@@ -513,7 +513,7 @@ class ParquetDataSelection(DataSelection):
             for batch in parquet_file.iter_batches(
                 batch_size=self.load_batch_size,
                 columns=read_columns(),
-                use_threads=self.threads,
+                use_threads=self.threads > 1,
             ):
                 if filter_expr is not None:
                     batch = batch.filter(filter_expr)
@@ -556,7 +556,7 @@ class ParquetDataLoader(DataLoader):
             config: The plugin's resolved loader configuration; ``decode``
                 must be ``"img_bytes"``.
             errors: Row-decode error policy override.
-            threads: Number of reader threads.
+            threads: Number of reader threads; the job sizes pyarrow's pool.
 
         Raises:
             ValueError: If ``decode`` is not ``"img_bytes"``.

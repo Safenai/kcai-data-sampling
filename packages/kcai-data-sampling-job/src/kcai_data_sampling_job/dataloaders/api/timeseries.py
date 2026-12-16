@@ -426,7 +426,7 @@ class TimeSeriesDataSelection(DataSelection):
         Args:
             name: Selection name.
             config: The loader's resolved configuration.
-            threads: Number of reader threads.
+            threads: Number of reader threads; the job sizes pyarrow's pool.
             errors: Row error policy (``on_decode_failure``).
         """
         self.name = name
@@ -492,7 +492,7 @@ class TimeSeriesDataSelection(DataSelection):
                 for batch in pq.ParquetFile(file).iter_batches(
                     batch_size=ARROW_ROW_BATCH_SIZE,
                     columns=[self.config.values_column],
-                    use_threads=self.threads,
+                    use_threads=self.threads > 1,
                 ):
                     counts = pc.list_value_length(batch.column(0))
                     self._lengths.extend(int(n or 0) for n in counts.to_pylist())
@@ -680,7 +680,9 @@ class TimeSeriesDataSelection(DataSelection):
         pending_columns: list[pa.Table] = []
         row_offset = 0
         for file in self._parquet.files:
-            for record in pq.ParquetFile(file).iter_batches(batch_size=ARROW_ROW_BATCH_SIZE, use_threads=self.threads):
+            for record in pq.ParquetFile(file).iter_batches(
+                batch_size=ARROW_ROW_BATCH_SIZE, use_threads=self.threads > 1
+            ):
                 raw_rows = record.num_rows
                 if self.filter_expr is None:
                     row_indices = list(range(row_offset, row_offset + raw_rows))
@@ -781,7 +783,7 @@ class TimeSeriesParquetDataLoader(DataLoader):
             name: Unique loader name.
             config: The plugin's resolved loader configuration.
             errors: Row error policy override.
-            threads: Number of reader threads.
+            threads: Number of reader threads; the job sizes pyarrow's pool.
         """
         self.name = name
         self.config = config

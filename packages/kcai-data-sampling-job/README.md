@@ -76,6 +76,13 @@ when torch finds one and the CPU otherwise, `cpu` and `cuda` force the choice.
 has a `device` parameter, unless the model's own `params` already set it. The
 other transformations always run on the CPU.
 
+### Reading threads
+
+`compute.threads` is the number of threads that read the Parquet files, 4 by
+default; 1 reads with a single thread. It changes neither the rows nor their
+order. It does not limit the threads of torch or numpy, nor those that write the
+files (see `write_threads` below).
+
 **There is no chain.** Every transformation is applied to the *same* source
 sample and each output is its own row — no intermediate stage, no
 transformation-of-a-transformation. Two transformations listed together produce
