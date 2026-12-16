@@ -18,8 +18,8 @@ What a window holds is defined in one place, :func:`cut_windows`:
 - its data, ``(W, C)``: ``W`` consecutive steps of the series, only the
   ``channels`` selected (all of them when unset);
 - its columns: the source columns of its series, plus the **key**
-  ``series_id``, ``t0_series`` (with a ``t0_column``), ``start_window`` and
-  ``end_window``;
+  ``series_id``, ``t0_series`` (with a ``t0_column``), ``source_channels``
+  (with a ``channels`` selection), ``start_window`` and ``end_window``;
 - its id: opaque, a hash of ``(series, start, end)``.
 
 Every relation between two windows (same series, overlap, order and lag,
@@ -64,7 +64,7 @@ ARROW_ROW_BATCH_SIZE = 1024
 
 #: The key columns the loader writes on each window, so no dataset column may
 #: bear their names (except the ``id_column`` or ``t0_column`` they come from).
-KEY_COLUMNS = ("series_id", "t0_series", "start_window", "end_window")
+KEY_COLUMNS = ("series_id", "t0_series", "source_channels", "start_window", "end_window")
 
 
 class ConsecutiveWindowsConfig(BaseModel):
@@ -170,7 +170,8 @@ def cut_windows(
         source: The series' other columns, one row, without the values and
             ``t0`` columns.
         windows: How windows are cut.
-        channels: Indices of the channels to keep; ``None`` keeps them all.
+        channels: Indices of the channels to keep; ``None`` keeps them all
+            (no ``source_channels`` column then).
         t0: The series' step 0 on the shared clock; ``None`` without a
             ``t0_column`` (no ``t0_series`` column then).
 
@@ -200,6 +201,8 @@ def cut_windows(
         columns = columns.append_column("series_id", ids_column)
     if t0 is not None:
         columns = columns.append_column("t0_series", pa.array([t0] * len(starts), pa.int64()))
+    if channels is not None:
+        columns = columns.append_column("source_channels", pa.array([channels] * len(starts), pa.list_(pa.int64())))
     columns = columns.append_column("start_window", pa.array(starts, pa.int64()))
     columns = columns.append_column("end_window", pa.array(ends, pa.int64()))
 

@@ -23,7 +23,7 @@ class ImpulseNoise(TimeSeriesTransformation):
     ``clock: window``, each window draws from its own generator, seeded by the
     seed, its parent id and the parameters, whatever the batch it lands in.
     With ``clock: series``, the spikes of a step are drawn by position on the
-    series clock, from the seed, the series and the parameters, so it needs
+    series clock, from the seed, the series, the channel and the parameters, so it needs
     each window's key: run it through ``transform`` (or call
     :meth:`apply_on_clock`), not ``apply`` on bare windows. Not reversible:
     the noise cannot be told apart from the signal.
@@ -79,12 +79,13 @@ class ImpulseNoise(TimeSeriesTransformation):
         return impulse_noise(xs, rate=p["rate"], amplitude=p["amplitude"], rngs=rngs, mode=p["mode"])
 
     @override
-    def apply_on_clock(self, xs: np.ndarray, keys: list[int], origins: np.ndarray) -> np.ndarray:
+    def apply_on_clock(self, xs: np.ndarray, keys: list[list[int]], origins: np.ndarray) -> np.ndarray:
         """Apply the spikes, drawn by position on the series clock.
 
         Args:
             xs: Batch of windows shaped ``(B, W, C)``, floating point.
-            keys: One positional key per window, from its series.
+            keys: Per window, one positional key per channel, from its series
+                and the channel.
             origins: Position of each window's first step on the clock, ``(B,)``.
 
         Returns:

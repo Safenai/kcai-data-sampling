@@ -248,9 +248,12 @@ same time get the same drift or phase at the same moment.
 `jitter` and `impulse_noise` take the same parameter. By default each window
 draws its own noise. With `clock: series`, the noise of a step is read at its
 position on the series clock from a counter-based generator (numpy's
-`Philox`), keyed by the `seed`, the window's `series_id` and the parameters:
-two windows of one series get the same noise on the steps they share, while
-two series get independent noise, even at the same moment.
+`Philox`), keyed by the `seed`, the window's `series_id`, the channel and the
+parameters: two windows of one series get the same noise on the steps they
+share, while two series, or two channels, get independent noise, even at the
+same moment. The channel is its index in the series (the loader's
+`source_channels` column), so its noise is the same whichever other channels
+are selected.
 
 ```yaml
     - name: slow_drift

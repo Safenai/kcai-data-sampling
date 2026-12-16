@@ -12,8 +12,9 @@ loader has no ``t0_column``), and the series it was cut from
 (``series_id``). An algorithm with ``clock: series`` counts its time on
 that clock, so windows transformed separately agree on the steps they share.
 A stochastic one also draws its randomness by position on that clock, from a
-key per series (:meth:`TimeSeriesTransformation.positional_keys`), instead of
-from a generator per window.
+key per channel of a series
+(:meth:`TimeSeriesTransformation.positional_keys`), instead of from a generator
+per window.
 """
 
 import hashlib
@@ -89,6 +90,30 @@ def series_ids(batch: Batch) -> list[str]:
     return [str(s) for s in batch.columns.column("series_id").to_pylist()]
 
 
+def source_channels(batch: Batch) -> list[list[int]]:
+    """The channels of the series each window holds: its ``source_channels`` column.
+
+    Args:
+        batch: Windows ``(B, W, C)`` with their key columns, as the
+            ``timeseries_parquet`` loader emits them.
+
+    Returns:
+        Per window, the index in the series of each of its ``C`` channels.
+        Without a ``source_channels`` column, the windows hold every
+        channel: ``0..C-1``.
+
+    Raises:
+        ValueError: If a window does not list exactly ``C`` channels.
+    """
+    width = batch.data.shape[2]
+    if "source_channels" not in batch.columns.column_names:
+        return [list(range(width))] * len(batch)
+    channels: list[list[int]] = batch.columns.column("source_channels").to_pylist()
+    if any(c is None or len(c) != width for c in channels):
+        raise ValueError(f"the source_channels column must list the {width} channels of each window")
+    return channels
+
+
 class TimeSeriesTransformation(UnaryTransformation):
     """A unary transformation of ``(B, W, C)`` windows, with declared properties.
 
@@ -104,8 +129,9 @@ class TimeSeriesTransformation(UnaryTransformation):
         """Call :meth:`apply_at` with each window's position on the chosen clock.
 
         On the series clock, a stochastic algorithm is called through
-        :meth:`apply_on_clock` instead, with one positional key per window
-        (from its ``series_id``) in place of a generator per window.
+        :meth:`apply_on_clock` instead, with one positional key per channel of
+        each window (from its ``series_id`` and ``source_channels``) in
+        place of a generator per window.
 
         Args:
             batch: The decoded window batch.
@@ -116,33 +142,41 @@ class TimeSeriesTransformation(UnaryTransformation):
         if self.params.get("clock", "window") == "series":
             origins = series_origins(batch)
             if self.stochastic:
-                return self.apply_on_clock(batch.data, self.positional_keys(series_ids(batch)), origins)
+                keys = self.positional_keys(series_ids(batch), source_channels(batch))
+                return self.apply_on_clock(batch.data, keys, origins)
         else:
             origins = np.zeros(len(batch), dtype=np.int64)
         return self.apply_at(batch.data, self.rngs(batch.ids), origins)
 
-    def positional_keys(self, series: list[str]) -> list[int]:
-        """One positional key per window: the seed, its series and the parameters.
+    def positional_keys(self, series: list[str], channels: list[list[int]]) -> list[list[int]]:
+        """One positional key per window and channel: the seed, the series, the channel and the parameters.
 
-        Windows of one series get the same key, so they read the same
-        positional stream; another series, seed or parameter value (a swept
-        variant) gets another. The parameters include ``clock``, so these
+        Windows of one series get the same key for the same channel, so they
+        read the same positional stream; another series, channel, seed or
+        parameter value (a swept variant) gets another. The channel is its
+        index in the series, so its noise does not depend on which other
+        channels were selected. The parameters include ``clock``, so these
         keys never coincide with a ``clock: window`` draw.
 
         Args:
             series: Each window's ``series_id``.
+            channels: Each window's channels, as indices in its series (see
+                :func:`source_channels`).
 
         Returns:
-            One Philox key per window, in ``[0, 2**128)``.
+            Per window, one Philox key per channel, in ``[0, 2**128)``.
         """
         assert self.seed is not None
         params_key = json.dumps(self.params, sort_keys=True, default=str)
         return [
-            int.from_bytes(hashlib.sha1(f"{self.seed}::{s}::{params_key}".encode()).digest()[:16], "big")
-            for s in series
+            [
+                int.from_bytes(hashlib.sha1(f"{self.seed}::{s}::{c}::{params_key}".encode()).digest()[:16], "big")
+                for c in window
+            ]
+            for s, window in zip(series, channels, strict=True)
         ]
 
-    def apply_on_clock(self, xs: np.ndarray, keys: list[int], origins: np.ndarray) -> np.ndarray:
+    def apply_on_clock(self, xs: np.ndarray, keys: list[list[int]], origins: np.ndarray) -> np.ndarray:
         """Map the windows of a stochastic algorithm, drawing by position on the series clock.
 
         Only an algorithm that offers ``clock: series`` and draws randomness
@@ -150,7 +184,7 @@ class TimeSeriesTransformation(UnaryTransformation):
 
         Args:
             xs: Batch of windows shaped ``(B, W, C)``, floating point.
-            keys: One positional key per window (see :meth:`positional_keys`).
+            keys: Per window, one positional key per channel (see :meth:`positional_keys`).
             origins: Position of each window's first step on the series clock,
                 shape ``(B,)``.
 

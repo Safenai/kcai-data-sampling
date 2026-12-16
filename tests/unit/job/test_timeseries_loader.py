@@ -2,7 +2,7 @@
 
 A small table of three univariate series (20, 7 and 3 steps) is cut into
 windows by both selections. Checked: which windows exist and their key
-(``series_id``, ``t0_series``, ``start_window``, ``end_window``), what
+(``series_id``, ``t0_series``, ``source_channels``, ``start_window``, ``end_window``), what
 ``cut_windows`` puts in a window when called on one series, and how the
 key columns are written (``series_id`` always, as text; a dataset column they
 would overwrite is refused; a null ``t0`` is a failure), that ids are opaque and stable, that
@@ -102,11 +102,12 @@ def test_cut_windows_is_what_a_window_holds() -> None:
     )
     assert data.shape == (2, 168, 1)
     assert np.array_equal(data[1, :, 0], 10.0 * np.arange(168, 336) + 6)
-    assert columns.column_names == ["series_id", "start", "freq", "start_window", "end_window"]
+    assert columns.column_names == ["series_id", "start", "freq", "source_channels", "start_window", "end_window"]
     assert columns.to_pylist()[1] == {
         "series_id": "ETTh1",
         "start": "2016-07-01 00:00:00",
         "freq": "1h",
+        "source_channels": [6],
         "start_window": 168,
         "end_window": 335,
     }
@@ -336,6 +337,7 @@ def test_channels_select_the_sample(tmp_path: Path) -> None:
     assert batches[0].data.shape == (2, 3, 2)
     assert np.array_equal(batches[0].data[1, :, 0], [30.0, 40.0, 50.0])
     assert np.array_equal(batches[0].data[1, :, 1], [3.0, 4.0, 5.0])
+    assert batches[0].columns["source_channels"].to_pylist() == [[2, 0], [2, 0]]
 
 
 def test_series_without_a_selected_channel_is_a_failure(tmp_path: Path) -> None:
@@ -429,6 +431,7 @@ def test_series_id_is_text_whatever_the_id_type(tmp_path: Path) -> None:
         ("series_id", {"id_column": None}, "column 'series_id'.*or set id_column: series_id"),
         ("start_window", {"id_column": "name"}, "column 'start_window'.*rename it$"),
         ("t0_series", {"id_column": "name"}, "column 't0_series'"),
+        ("source_channels", {"id_column": "name"}, "column 'source_channels'.*rename it$"),
     ],
 )
 def test_a_dataset_column_named_like_a_key_column_is_refused(

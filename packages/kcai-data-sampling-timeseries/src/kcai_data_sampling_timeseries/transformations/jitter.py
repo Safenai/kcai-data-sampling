@@ -40,18 +40,18 @@ def jitter(xs: np.ndarray, sigma: float, rngs: list[np.random.Generator]) -> np.
     return (xs + noise).astype(xs.dtype, copy=False)
 
 
-def jitter_on_clock(xs: np.ndarray, sigma: float, keys: list[int], origins: np.ndarray) -> np.ndarray:
+def jitter_on_clock(xs: np.ndarray, sigma: float, keys: list[list[int]], origins: np.ndarray) -> np.ndarray:
     """Add ``N(0, sigma²)`` noise drawn by position on the series clock.
 
-    The noise at absolute step ``t`` depends only on the window's key (its
-    series) and on ``t``: two windows of one series get the same noise on the
+    The noise of a channel at absolute step ``t`` depends only on that
+    channel's key (its series and channel) and on ``t``: two windows of one series get the same noise on the
     steps they share, so the result is window-consistent.
 
     Args:
         xs: Batch of windows shaped ``(B, W, C)``, floating point.
         sigma: Standard deviation of the noise, in the units of the signal,
             ``>= 0``.
-        keys: One positional key per window (see
+        keys: Per window, one positional key per channel (see
             :func:`~kcai_data_sampling_timeseries.transformations._positional.positional_uniforms`).
         origins: Each window's first step on the clock, shape ``(B,)``.
 
@@ -60,7 +60,7 @@ def jitter_on_clock(xs: np.ndarray, sigma: float, keys: list[int], origins: np.n
 
     Raises:
         ValueError: If ``xs`` is not a floating-point ``(B, W, C)`` stack, or
-            if there is not exactly one key per window.
+            if there is not exactly one key per window and channel.
     """
     require_windows(xs, "jitter")
     if len(keys) != len(xs):

@@ -1,9 +1,10 @@
 """``jitter`` and ``impulse_noise`` with ``clock: series``: noise drawn by position.
 
 The numbers of a step are read at a position of a counter-based generator,
-keyed by the seed, the series and the parameters. Checked: that a step's draw
-does not depend on the window that contains it (also before the clock's
-origin), that series, seeds and parameters each get their own noise, that the
+keyed by the seed, the series, the channel and the parameters. Checked: that a
+step's draw does not depend on the window that contains it (also before the
+clock's origin), that a channel's noise does not depend on the other channels
+selected, that series, channels, seeds and parameters each get their own noise, that the
 noise keeps its distribution (``N(0, sigma²)``; spikes at ``rate``, signs
 balanced), that the default ``clock: window`` is unchanged, and that a draw on
 the series clock needs each window's key. The overlap check on every
@@ -22,13 +23,18 @@ import pytest
 KEY = 2**100 + 12345
 
 
-def _batch(data: np.ndarray, series: list[str], starts: list[int], t0: int = 0) -> TimeSeriesBatch:
+def _batch(
+    data: np.ndarray, series: list[str], starts: list[int], t0: int = 0, channels: list[int] | None = None
+) -> TimeSeriesBatch:
     """Windows with the key columns the loader writes; the ids are unique per window."""
+    columns = {"series_id": series, "t0_series": [t0] * len(series), "start_window": starts}
+    if channels is not None:
+        columns["source_channels"] = [channels] * len(series)
     return TimeSeriesBatch(
         name="clock",
         dataset="unit",
         ids=[f"{s}@{start}" for s, start in zip(series, starts, strict=True)],
-        columns=pa.table({"series_id": series, "t0_series": [t0] * len(series), "start_window": starts}),
+        columns=pa.table(columns),
         data=data,
     )
 
@@ -39,14 +45,15 @@ def _batch(data: np.ndarray, series: list[str], starts: list[int], t0: int = 0) 
 @pytest.mark.parametrize("origin", [0, 10, -5, 2**70])
 def test_a_step_draw_does_not_depend_on_the_window(origin: int) -> None:
     """A window starting at ``origin + 7`` reads the same numbers as the longer one, from step 7."""
-    whole = positional_uniforms([KEY], np.array([origin]), width=40, channels=3, draws=2)
-    part = positional_uniforms([KEY], np.array([origin + 7]), width=20, channels=3, draws=2)
+    keys = [[KEY, KEY + 1, KEY + 2]]
+    whole = positional_uniforms(keys, np.array([origin]), width=40, channels=3, draws=2)
+    part = positional_uniforms(keys, np.array([origin + 7]), width=20, channels=3, draws=2)
     assert np.array_equal(part[0], whole[0, 7:27])
 
 
 def test_uniforms_are_in_the_unit_interval_and_differ_by_key() -> None:
     """``[0, 1)``, roughly uniform, and another key reads another stream."""
-    u = positional_uniforms([KEY, KEY + 1], np.array([0, 0]), width=5000, channels=1, draws=1)
+    u = positional_uniforms([[KEY], [KEY + 1]], np.array([0, 0]), width=5000, channels=1, draws=1)
     assert u.min() >= 0.0
     assert u.max() < 1.0
     assert abs(u[0].mean() - 0.5) < 0.02
@@ -55,7 +62,12 @@ def test_uniforms_are_in_the_unit_interval_and_differ_by_key() -> None:
 
 def test_one_key_per_window_is_required() -> None:
     with pytest.raises(ValueError, match="one key per window"):
-        positional_uniforms([KEY], np.array([0, 1]), width=4, channels=1, draws=1)
+        positional_uniforms([[KEY]], np.array([0, 1]), width=4, channels=1, draws=1)
+
+
+def test_one_key_per_channel_is_required() -> None:
+    with pytest.raises(ValueError, match="one key per channel"):
+        positional_uniforms([[KEY]], np.array([0]), width=4, channels=2, draws=1)
 
 
 # --- jitter and impulse_noise on the series clock
@@ -75,6 +87,31 @@ def test_overlapping_windows_agree_and_series_differ(cls: type, params: dict) ->
     other = algorithm.apply_batch(_batch(zeros, ["ETTh2"], [100]))
     assert np.array_equal(a[0, 20:], b[0, :30])
     assert not np.array_equal(a, other)
+
+
+@pytest.mark.parametrize(
+    ("cls", "params"),
+    [(Jitter, {"sigma": 0.5}), (ImpulseNoise, {"rate": 0.3, "amplitude": 2.0})],
+    ids=["jitter", "impulse_noise"],
+)
+def test_the_noise_of_a_channel_does_not_depend_on_the_selection(cls: type, params: dict) -> None:
+    """A channel gets the same noise alone, reordered or among all; two channels get different noise."""
+    algorithm = cls({**params, "clock": "series", "seed": 0})
+
+    def noise(channels: list[int] | None, width: int) -> np.ndarray:
+        return algorithm.apply_batch(_batch(np.zeros((1, 50, width)), ["ETTh1"], [100], channels=channels))[0]
+
+    every = noise(None, 7)
+    assert np.array_equal(noise([6], 1)[:, 0], every[:, 6])
+    assert np.array_equal(noise([6, 2], 2), every[:, [6, 2]])
+    assert not np.array_equal(noise([5], 1), noise([6], 1))
+
+
+def test_the_source_channels_column_must_match_the_windows() -> None:
+    """A ``source_channels`` column that lists another number of channels is refused."""
+    algorithm = Jitter({"sigma": 0.5, "clock": "series", "seed": 0})
+    with pytest.raises(ValueError, match="must list the 2 channels"):
+        algorithm.apply_batch(_batch(np.zeros((1, 8, 2)), ["a"], [0], channels=[3]))
 
 
 @pytest.mark.parametrize("change", [{"seed": 1}, {"sigma": 0.6}])

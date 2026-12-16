@@ -79,21 +79,21 @@ def impulse_noise(
 
 
 def impulse_noise_on_clock(
-    xs: np.ndarray, rate: float, amplitude: float, keys: list[int], origins: np.ndarray, mode: str = "additive"
+    xs: np.ndarray, rate: float, amplitude: float, keys: list[list[int]], origins: np.ndarray, mode: str = "additive"
 ) -> np.ndarray:
     """Add (or multiply by) isolated spikes drawn by position on the series clock.
 
     The same noise model as :func:`impulse_noise` (each step and channel hit
     with probability ``rate``, by ``±amplitude``), but whether a step is hit
-    and its sign depend only on the window's key (its series) and on the
-    absolute step: two windows of one series get the same spikes on the
+    and its sign depend only on the channel's key (its series and channel) and
+    on the absolute step: two windows of one series get the same spikes on the
     steps they share, so the result is window-consistent.
 
     Args:
         xs: Batch of windows shaped ``(B, W, C)``, floating point.
         rate: Probability of a spike at each step, in ``[0, 1]``.
         amplitude: Size of a spike, ``>= 0``.
-        keys: One positional key per window (see
+        keys: Per window, one positional key per channel (see
             :func:`~kcai_data_sampling_timeseries.transformations._positional.positional_uniforms`).
         origins: Each window's first step on the clock, shape ``(B,)``.
         mode: ``additive`` or ``multiplicative``.
@@ -103,8 +103,8 @@ def impulse_noise_on_clock(
 
     Raises:
         ValueError: If ``xs`` is not a floating-point ``(B, W, C)`` stack, if
-            there is not exactly one key per window, or if ``mode`` is
-            unknown.
+            there is not exactly one key per window and channel, or if
+            ``mode`` is unknown.
     """
     require_windows(xs, "impulse_noise")
     if len(keys) != len(xs):

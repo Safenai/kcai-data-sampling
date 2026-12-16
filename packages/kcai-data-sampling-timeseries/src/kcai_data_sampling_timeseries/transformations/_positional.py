@@ -4,10 +4,11 @@ A generator such as ``np.random.default_rng`` draws in sequence: the numbers a
 window gets depend on where the draw started, so two overlapping windows that
 draw separately get unrelated values on the steps they share. Here the numbers
 of a step are read at a position of a **counter-based** generator (numpy's
-``Philox``): the value at absolute step ``t``, channel ``c`` and draw ``j``
-depends only on the key and on ``(t, c, j)``, never on the window that asks for
-it. Two windows of one series, transformed separately, then get the same noise
-on the steps they share, as if the whole series had been transformed at once.
+``Philox``), one stream per channel: the value at absolute step ``t`` and draw
+``j`` depends only on the channel's key and on ``(t, j)``, never on the window
+that asks for it, nor on the other channels the window holds. Two windows of
+one series, transformed separately, then get the same noise on the steps they
+share, as if the whole series had been transformed at once.
 
 Each step takes a fixed block of Philox counters (one counter gives four
 64-bit numbers), so step ``t`` starts at counter ``t * blocks``. The counter
@@ -24,12 +25,14 @@ _PER_COUNTER = 4
 _COUNTER_MODULUS = 2**256
 
 
-def positional_uniforms(keys: list[int], origins: np.ndarray, width: int, channels: int, draws: int) -> np.ndarray:
+def positional_uniforms(
+    keys: list[list[int]], origins: np.ndarray, width: int, channels: int, draws: int
+) -> np.ndarray:
     """Uniform numbers in ``[0, 1)``, one per window, step, channel and draw, read by position.
 
     Args:
-        keys: One Philox key per window, in ``[0, 2**128)``; windows with the
-            same key read the same stream (the same series).
+        keys: Per window, one Philox key per channel, in ``[0, 2**128)``; the
+            same key reads the same stream (the same channel of a series).
         origins: Each window's first step on the clock, shape ``(B,)``.
         width: Steps per window ``W``.
         channels: Channels per window ``C``.
@@ -37,25 +40,29 @@ def positional_uniforms(keys: list[int], origins: np.ndarray, width: int, channe
 
     Returns:
         ``(B, W, C, draws)`` float64. The value for absolute step ``t`` is the
-        same for every window with the same key that contains ``t``.
+        same in every window that contains ``t``, for the channels with the
+        same key.
 
     Raises:
-        ValueError: If there is not one key per origin.
+        ValueError: If there is not one list of keys per origin, or not one
+            key per channel.
     """
     if len(keys) != len(origins):
         raise ValueError(f"expected one key per window, got {len(keys)} for {len(origins)}")
-    per_step = channels * draws
-    blocks = -(-per_step // _PER_COUNTER)
+    if any(len(window) != channels for window in keys):
+        raise ValueError(f"expected one key per channel, {channels} per window")
+    blocks = -(-draws // _PER_COUNTER)
     out = np.empty((len(keys), width, channels, draws))
-    for b, (key, origin) in enumerate(zip(keys, origins, strict=True)):
+    for b, (window, origin) in enumerate(zip(keys, origins, strict=True)):
         counter = (int(origin) * blocks) % _COUNTER_MODULUS
-        raw = np.random.Philox(key=key, counter=counter).random_raw(width * blocks * _PER_COUNTER)
-        raw = raw.reshape(width, blocks * _PER_COUNTER)[:, :per_step]
-        out[b] = ((raw >> np.uint64(11)) * 2.0**-53).reshape(width, channels, draws)
+        for c, key in enumerate(window):
+            raw = np.random.Philox(key=key, counter=counter).random_raw(width * blocks * _PER_COUNTER)
+            raw = raw.reshape(width, blocks * _PER_COUNTER)[:, :draws]
+            out[b, :, c] = (raw >> np.uint64(11)) * 2.0**-53
     return out
 
 
-def positional_normals(keys: list[int], origins: np.ndarray, width: int, channels: int) -> np.ndarray:
+def positional_normals(keys: list[list[int]], origins: np.ndarray, width: int, channels: int) -> np.ndarray:
     """Standard normal numbers, one per window, step and channel, read by position.
 
     Box-Muller on two positional uniforms per step and channel: exact, and
@@ -63,7 +70,7 @@ def positional_normals(keys: list[int], origins: np.ndarray, width: int, channel
     positional property.
 
     Args:
-        keys: One Philox key per window (see :func:`positional_uniforms`).
+        keys: Per window, one Philox key per channel (see :func:`positional_uniforms`).
         origins: Each window's first step on the clock, shape ``(B,)``.
         width: Steps per window ``W``.
         channels: Channels per window ``C``.

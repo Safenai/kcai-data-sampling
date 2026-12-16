@@ -100,6 +100,7 @@ Each window carries its series' source columns plus its **key**:
 | --- | --- | --- |
 | `series_id` | always written, as text: the value of `id_column`, or the row index without one | `'ETTh1'` |
 | `t0_series` | only with `t0_column` (optional): the integer column holding each series' step 0, in steps from a reference shared by every series of the dataset | `0` |
+| `source_channels` | only with a `channels` selection (optional): the index in the series of each channel the window holds | `[6]` |
 | `start_window` | the window's first step in the series | `168` |
 | `end_window` | its last step, inclusive | `335` |
 
