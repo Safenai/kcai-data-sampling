@@ -314,6 +314,12 @@ def _render_class(type_name: str, spec: AlbuSpec) -> str:
     if spec.pinned:
         pinned = ", ".join(f"{_literal(k)}: {_literal(v)}" for k, v in spec.pinned.items())
         lines.append(f"\n    pinned = {{{pinned}}}\n")
+    if spec.grouped:
+        lines.append("\n    grouped = {\n")
+        for upstream, members in spec.grouped.items():
+            inner = ", ".join(f"{_literal(k)}: {_literal(v)}" for k, v in members.items())
+            lines.append(f"        {_literal(upstream)}: {{{inner}}},\n")
+        lines.append("    }\n")
     lines.append(_render_enum_maps(spec))
     return "".join(lines)
 

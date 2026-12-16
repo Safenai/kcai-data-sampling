@@ -107,7 +107,7 @@ the sample data live in the repository (see *Run the walkthrough* above).
 | `coarse_dropout` | `CoarseDropout` | dropout | `num_holes_range`, `hole_height_range`, `hole_width_range`, `fill` | — |
 | `erasing` | `Erasing` | dropout | `scale`, `ratio`, `fill` | — |
 | `image_compression` | `ImageCompression` | compression | `compression_type`, `quality_range` | — |
-| `downscale` | `Downscale` | compression | `scale_range` | — |
+| `downscale` | `Downscale` | compression | `scale_range`, `downscale_interpolation`, `upscale_interpolation` (upstream's `interpolation_pair`: `nearest`, `bilinear`, `bicubic`, `area`, `lanczos`, `nearest_exact`; default `nearest` both ways; `area` then `nearest_exact` is a box pixelation) | — |
 | `random_crop` | `RandomCrop` | geometric | `height`, `width`, `border_mode`, `fill` | `resize_back` |
 | `pad_if_needed` | `PadIfNeeded` | geometric | `min_height`, `min_width`, `position`, `border_mode`, `fill` | `crop_back` |
 | `gaussian_blur` | `GaussianBlur` | blur | `sigma_limit` | — |

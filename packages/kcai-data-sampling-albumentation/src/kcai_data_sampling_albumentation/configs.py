@@ -468,6 +468,14 @@ class DownscaleTransformationConfig(AlbumentationsConfig):
         default=[0.25, 0.25],
         description="scale_range (range_pair_float); a SweepConfig expands it.",
     )
+    downscale_interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos", "nearest_exact"] = Field(
+        default="nearest",
+        description="downscale_interpolation (enum); a SweepConfig expands it.",
+    )
+    upscale_interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos", "nearest_exact"] = Field(
+        default="nearest",
+        description="upscale_interpolation (enum); a SweepConfig expands it.",
+    )
 
     @model_validator(mode="after")
     def _parameter_bounds(self) -> Self:
