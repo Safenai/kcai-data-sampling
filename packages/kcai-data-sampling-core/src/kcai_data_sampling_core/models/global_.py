@@ -31,8 +31,8 @@ class ComputeConfig(BaseModel):
         log_level: Logging verbosity.
         max_memory: Maximum memory per worker (e.g. ``"4Gi"``), used as a
             memory-flush threshold.
-        device: Compute device: ``"auto"`` picks cuda if available (GPU paths
-            arrive with a parallel runner).
+        device: Device handed to the models whose constructor takes a
+            ``device``: ``"auto"`` picks cuda if torch finds a GPU, else cpu.
         progress_bar: Show tqdm progress bars.
         threads: Number of worker threads for IO.
     """
@@ -47,7 +47,7 @@ class ComputeConfig(BaseModel):
     max_memory: str | None = Field(default=None, description="Maximum memory per worker (e.g. '4Gi').")
     device: Literal["auto", "cpu", "cuda"] = Field(
         default="auto",
-        description="Compute device: 'auto' picks cuda if available.",
+        description="Device the models run on: 'auto' picks cuda if available.",
     )
     progress_bar: bool = Field(default=True, description="Show tqdm progress bars.")
     threads: int = Field(default=4, gt=0, description="Number of worker threads.")

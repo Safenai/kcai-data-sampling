@@ -7,6 +7,8 @@ error/batch overrides.
 """
 
 import argparse
+from collections.abc import Callable
+import importlib.util
 import inspect
 import logging
 from pathlib import Path
@@ -225,7 +227,64 @@ def _available_models(models: dict[str, Any]) -> str:
     return ", ".join(sorted(models)) or "none declared"
 
 
-def _build_model(name: str, ref: Any, registry: dict[str, Any]) -> Any:
+def _resolve_device(device: str) -> str:
+    """Resolve ``compute.device`` to the device the models run on.
+
+    torch is imported here only, so a job without a device-aware model never
+    needs it. Without torch, ``auto`` means cpu and an explicit device is
+    left for the model's own framework to accept or refuse.
+
+    Args:
+        device: The configured device: ``auto``, ``cpu`` or ``cuda``.
+
+    Returns:
+        ``"cpu"`` or ``"cuda"``.
+
+    Raises:
+        ValueError: If ``cuda`` is asked for and torch finds no GPU.
+    """
+    if device == "cpu":
+        return device
+    if importlib.util.find_spec("torch") is None:
+        return "cpu" if device == "auto" else device
+    import torch
+
+    if torch.cuda.is_available():
+        return "cuda"
+    if device == "cuda":
+        raise ValueError(
+            "compute.device is 'cuda' but torch finds no GPU: use 'cpu' or 'auto', or install a CUDA build of torch."
+        )
+    return "cpu"
+
+
+def _device_kwargs(name: str, factory: Callable[..., Any], params: dict[str, Any], device: str) -> dict[str, str]:
+    """The ``device`` argument of a model's constructor, when it takes one.
+
+    Args:
+        name: The ``models:`` entry name.
+        factory: The class or function that builds the model.
+        params: The entry's own ``params``; a ``device`` set there wins.
+        device: The configured ``compute.device``.
+
+    Returns:
+        ``{"device": ...}``, or ``{}`` when the entry sets its own device or
+        the constructor has no parameter named ``device``.
+    """
+    if "device" in params:
+        return {}
+    try:
+        accepted = "device" in inspect.signature(factory).parameters
+    except (TypeError, ValueError):  # no readable signature (compiled code)
+        accepted = False
+    if accepted:
+        return {"device": _resolve_device(device)}
+    if device == "cuda":
+        logger.warning("model %r takes no 'device' argument: compute.device 'cuda' is not applied to it.", name)
+    return {}
+
+
+def _build_model(name: str, ref: Any, registry: dict[str, Any], device: str = "auto") -> Any:
     """Instantiate one ``models:`` entry into an adapter instance.
 
     ``weights=ref.weights`` is dropped when unset; the plugin's own knobs ride
@@ -238,6 +297,8 @@ def _build_model(name: str, ref: Any, registry: dict[str, Any]) -> Any:
         name: The ``models:`` entry name.
         ref: The validated model reference.
         registry: The loaded models registry (plugin adapters).
+        device: The configured ``compute.device``, handed to a constructor
+            that takes a ``device``.
 
     Returns:
         The adapter instance.
@@ -250,17 +311,17 @@ def _build_model(name: str, ref: Any, registry: dict[str, Any]) -> Any:
     if ref.type == "python":
         export = load_model_source(name, ref.path, ref.module, ref.export)
         if inspect.isclass(export) or inspect.isfunction(export):
-            return export(**kwargs, **ref.params)
+            return export(**kwargs, **_device_kwargs(name, export, ref.params, device), **ref.params)
         return export
     adapter = registry.get(ref.type)
     if adapter is None:
         raise ValueError(
             f"model {name!r}: unknown type {ref.type!r} (registered models: {', '.join(sorted(registry)) or 'none'})"
         )
-    return adapter(**kwargs, **ref.params)
+    return adapter(**kwargs, **_device_kwargs(name, adapter, ref.params, device), **ref.params)
 
 
-def _build_models(validated: JobConfig) -> dict[str, Any]:
+def _build_models(validated: JobConfig, device: str = "auto") -> dict[str, Any]:
     """Instantiate the named ``models:`` references into a name→adapter map.
 
     Each reference is ``{type, weights, params, channels}``: the adapter class
@@ -276,6 +337,7 @@ def _build_models(validated: JobConfig) -> dict[str, Any]:
 
     Args:
         validated: The validated job configuration.
+        device: The configured ``compute.device``.
 
     Returns:
         A mapping of model names (as referenced by transformations) to adapter
@@ -284,7 +346,7 @@ def _build_models(validated: JobConfig) -> dict[str, Any]:
     if validated.models is None:
         return {}
     registry = PluginLoadedRegistry.get_models_registry()
-    return {name: _build_model(name, ref, registry) for name, ref in validated.models.models.items()}
+    return {name: _build_model(name, ref, registry, device) for name, ref in validated.models.models.items()}
 
 
 _SLOT_BY_ROLE = {"tool": "tool_model", "target": "target_model"}
@@ -407,7 +469,7 @@ def run(config: dict[str, Any]) -> dict[str, int]:
         )
 
     payload_writer, ledger_writer = _build_writers(validated, outputs_registry)
-    models = _build_models(validated)
+    models = _build_models(validated, compute["device"])
     transformations = _build_transformations(validated, transformations_registry, models)
 
     job = SamplingJob(

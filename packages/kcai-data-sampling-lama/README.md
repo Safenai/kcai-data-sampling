@@ -72,6 +72,9 @@ for the network.
 Only the channels the network consumes are sent to it — three, RGB — so the
 alpha plane of an RGBA batch is passed through untouched.
 
+The network runs on the job's `compute.device`. Constructed directly in Python,
+`LamaTool` runs on the CPU unless you pass `device="cuda"`.
+
 ## Bring your own model
 
 Any object reachable through a `kcai_data_sampling.models` entry point is a

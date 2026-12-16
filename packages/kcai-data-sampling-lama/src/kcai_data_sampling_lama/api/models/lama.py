@@ -24,6 +24,7 @@ class LamaTool:
             output row.
         weights: The local path of the checkpoint in the weight cache.
         margin: Pixels of context cropped around the mask union for the network.
+        device: The torch device the network runs on.
         channels: Image planes the network consumes (``3`` = RGB). The alpha
             plane of an RGBA batch is then never sent to the network and is
             returned untouched.
@@ -31,7 +32,7 @@ class LamaTool:
 
     channels = 3
 
-    def __init__(self, weights: str = "big-lama.pt", margin: int = 256):
+    def __init__(self, weights: str = "big-lama.pt", margin: int = 256, device: str = "cpu"):
         """Load the LaMa checkpoint.
 
         Args:
@@ -39,6 +40,8 @@ class LamaTool:
                 from the upstream release on first use.
             margin: Pixels of context cropped around the mask union for the
                 network (sides are padded to multiples of 8).
+            device: The torch device to run on (``"cpu"``, ``"cuda"``). A job
+                passes its ``compute.device`` here.
 
         Raises:
             ImportError: If ``torch`` is not installed.
@@ -49,9 +52,10 @@ class LamaTool:
         self.weights = fetch(weights, URL)
         self.name = self.weights.stem
         self.margin = margin
+        self.device = device
         with warnings.catch_warnings():  # TorchScript checkpoint; torch >= 2.9 deprecates jit.load
             warnings.simplefilter("ignore", FutureWarning)
-            self.net = torch.jit.load(str(self.weights), map_location="cpu").eval()
+            self.net = torch.jit.load(str(self.weights), map_location=device).eval()
 
     def inpaint(self, xs: np.ndarray, masks: np.ndarray) -> np.ndarray:
         """Fill every masked pixel with network output, leave the rest untouched.
@@ -97,8 +101,11 @@ class LamaTool:
         ).astype("float32")
         torch = self._torch
         with torch.inference_mode():
-            out = self.net(torch.from_numpy(image), torch.from_numpy(hole)[:, None])
-        filled = out[:, :, : bottom - top, : right - left].numpy()
+            out = self.net(
+                torch.from_numpy(image).to(self.device),
+                torch.from_numpy(hole)[:, None].to(self.device),
+            )
+        filled = out[:, :, : bottom - top, : right - left].cpu().numpy()
 
         result = xs.copy()
         region = result[:, top:bottom, left:right, : self.channels]

@@ -294,6 +294,10 @@ An adapter is recognised by shape: a non-empty `name`, plus the method its role
 needs — `grad` for a target, `inpaint` for a tool. `name` is yours to choose and
 is what your config refers to.
 
+To follow the job's `compute.device`, give the constructor a `device` parameter:
+it receives `"cpu"` or `"cuda"`. The method gets numpy arrays and returns numpy
+arrays, so moving the data to the device and back is the adapter's work.
+
 Three routes, from least ceremony to owning your own name:
 
 1. **`type: python` with `path:` or `module:`** — point at your own source from

@@ -68,6 +68,14 @@ transformation at once. It defaults to 1 and cannot exceed `load_batch_size`.
   threads. A model must be in evaluation mode: in training mode, batch
   normalization mixes the samples of a batch.
 
+### Device
+
+`compute.device` selects where the models run: `auto` (the default) uses the GPU
+when torch finds one and the CPU otherwise, `cpu` and `cuda` force the choice.
+`cuda` without a GPU is refused. The value is passed to a model whose constructor
+has a `device` parameter, unless the model's own `params` already set it. The
+other transformations always run on the CPU.
+
 **There is no chain.** Every transformation is applied to the *same* source
 sample and each output is its own row — no intermediate stage, no
 transformation-of-a-transformation. Two transformations listed together produce
