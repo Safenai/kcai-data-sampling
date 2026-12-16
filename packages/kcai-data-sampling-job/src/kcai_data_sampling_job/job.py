@@ -2,11 +2,11 @@
 
 Streaming contract: the job decodes one
 ``load_batch_size`` chunk into an in-memory selection, runs each configured
-transformation over the chunk through the runner, encodes the payloads (in
-memory, buffered by the writers) as it goes, buffers the metadata rows, and
-drops the chunk. Any batching here
-changes nothing in the output (unary partition invariance; n-ary pairing is
-chunk-local).
+transformation over the chunk through the runner, ``transform_batch_size``
+samples at a time, encodes the payloads (in memory, buffered by the writers) as
+it goes, buffers the metadata rows, and drops the chunk. Batching never changes
+the rows nor their order. It does not change the values either, except that a
+model may round differently from one batch size to another.
 
 A row per output: every transformation is applied independently to the same
 chunk, and each output is its own row — there is no chain and no intermediate
@@ -59,7 +59,7 @@ class SamplingJob:
         payload_writer: Writer that encodes each output to a payload file.
         ledger_writer: Writer that persists the metadata-only rows.
         errors: The merged error policy for the transformations interface.
-        transform_batch_size: Target ``(B, *sample)`` handed to apply.
+        transform_batch_size: Number of samples handed to ``apply`` at once.
     """
 
     def __init__(
@@ -70,7 +70,7 @@ class SamplingJob:
         ledger_writer: Any | None = None,
         errors: ErrorsConfig | None = None,
         progress_bar: bool = True,
-        transform_batch_size: int | None = None,
+        transform_batch_size: int = 1,
         include_columns: list[str] | None = None,
         exclude_columns: list[str] | None = None,
     ):
@@ -83,8 +83,8 @@ class SamplingJob:
             ledger_writer: The ledger (parquet) writer, or ``None``.
             errors: Merged interface error policy.
             progress_bar: Show tqdm progress bars.
-            transform_batch_size: Target transform batch; ``None`` defaults
-                to each loader's ``load_batch_size``.
+            transform_batch_size: Number of samples handed to a transformation
+                at once, capped by each loader's ``load_batch_size``.
             include_columns: Source columns to pass through to the ledger
                 (wildcards ok); ``None`` passes nothing unless
                 ``exclude_columns`` is set.
@@ -158,11 +158,11 @@ class SamplingJob:
     def _process_batch(self, selection: SourceSelection, batch: Batch) -> int:
         """Run every transformation independently over one decoded batch.
 
-        The loop is **sample-major**: for each source row, every configured
-        transformation (one instance per swept value, in config order) is
-        applied, chunked into groups of ``transform_batch_size`` so only a
-        bounded number of variants of one row lives in memory at a time.
-        Non-swept transformations are a single-variant case of the same loop.
+        The batch is cut into groups of ``transform_batch_size`` samples, and
+        each transformation (one instance per swept value, in config order)
+        runs on a whole group. The outputs are emitted **sample by sample**,
+        then in config order, so the row order does not depend on the group
+        size. A group's outputs are held in memory together.
 
         Args:
             selection: The source selection the batch came from.
@@ -172,76 +172,70 @@ class SamplingJob:
             The number of output rows emitted for this chunk.
         """
         runner = TransformationRunner(batch)
-        chunk = self.transform_batch_size or len(self.transformations) or 1
         pending: list[dict[str, Any]] = []
         passed = self._passed_rows(batch)
 
-        count = 0
-        for i in range(len(batch)):
-            count += self._process_row(selection, runner, batch.row(i), chunk, passed[i], pending)
+        for start in range(0, len(batch), self.transform_batch_size):
+            group = batch.slice(start, self.transform_batch_size)
+            outputs = [
+                self._outputs_per_sample(runner, transformation, group) for transformation in self.transformations
+            ]
+            for i in range(len(group)):
+                for per_sample in outputs:
+                    for output in per_sample[i]:
+                        pending.append(self._emit(selection, output, passed[start + i]))
 
         if self.ledger_writer is not None and pending:
             self.ledger_writer.add_rows(selection.name, pending)
-        return count
+        return len(pending)
 
-    def _process_row(
-        self,
-        selection: SourceSelection,
-        runner: TransformationRunner,
-        row: Any,
-        chunk: int,
-        passed: dict[str, Any],
-        pending: list[dict[str, Any]],
-    ) -> int:
-        """Apply every transformation group to one source row.
+    @staticmethod
+    def _outputs_per_sample(
+        runner: TransformationRunner, transformation: Transformation, group: Batch
+    ) -> list[list[Output]]:
+        """Apply one transformation to a group, keeping each sample's outputs apart.
 
-        Args:
-            selection: The source selection the batch came from.
-            runner: The row's transformation runner.
-            row: The single source row.
-            chunk: The ``transform_batch_size`` grouping.
-            passed: The row's ledger pass-through source values.
-            pending: The ledger rows accumulated for the chunk.
-
-        Returns:
-            The number of output rows emitted for this sample row.
-        """
-        count = 0
-        for start in range(0, len(self.transformations), chunk):
-            for transformation in self.transformations[start : start + chunk]:
-                count += self._apply_transformation(selection, runner, row, transformation, passed, pending)
-        return count
-
-    def _apply_transformation(
-        self,
-        selection: SourceSelection,
-        runner: TransformationRunner,
-        row: Any,
-        transformation: Transformation,
-        passed: dict[str, Any],
-        pending: list[dict[str, Any]],
-    ) -> int:
-        """Emit every output of one transformation on one row.
+        A unary transformation gets the whole group and gives one output per
+        sample. An n-ary one gets one sample at a time: its pairing may give
+        any number of outputs.
 
         Args:
-            selection: The source selection the batch came from.
-            runner: The row's transformation runner.
-            row: The single source row.
+            runner: The batch's transformation runner.
             transformation: The transformation to apply.
-            passed: The row's ledger pass-through source values.
-            pending: The ledger rows accumulated for the chunk.
+            group: The samples to transform.
 
         Returns:
-            The number of outputs emitted for this transformation.
+            One list of outputs per sample of the group, in order.
+
+        Raises:
+            ValueError: If a unary transformation did not give one output per
+                sample.
         """
-        count = 0
-        for output in runner.run(transformation, batch=row):
-            artifact = None
-            if self.payload_writer is not None:
-                artifact = self.payload_writer.add_payload(selection.name, output)
-            pending.append(self._row(selection.name, selection.dataset, output, artifact, passed))
-            count += 1
-        return count
+        if transformation.arity == "n-ary":
+            return [runner.run(transformation, batch=group.slice(i, 1)) for i in range(len(group))]
+        outputs = runner.run(transformation, batch=group)
+        if len(outputs) != len(group):
+            raise ValueError(
+                f"{transformation.algorithm} gave {len(outputs)} outputs for {len(group)} samples; "
+                "a unary transformation gives one per sample."
+            )
+        return [[output] for output in outputs]
+
+    def _emit(self, selection: SourceSelection, output: Output, passed: dict[str, Any]) -> dict[str, Any]:
+        """Hand one output to the payload writer and build its ledger row.
+
+        Args:
+            selection: The source selection the output came from.
+            output: The generated output.
+            passed: The source row's ledger pass-through values.
+
+        Returns:
+            The output's ledger row.
+        """
+        artifact = None
+        if self.payload_writer is not None:
+            artifact = self.payload_writer.add_payload(selection.name, output)
+        return self._row(selection.name, selection.dataset, output, artifact, passed)
 
     def _passed_rows(self, batch: Batch) -> list[dict[str, Any]]:
         """The ledger pass-through source columns of a batch, per row.

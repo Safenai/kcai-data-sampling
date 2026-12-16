@@ -12,7 +12,8 @@ fixes them on its own subclass (``-images`` defines
 :class:`~kcai_data_sampling_images.api.selection.ImageBatch`).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Self
 
 import numpy as np
 import pyarrow as pa
@@ -73,4 +74,21 @@ class Batch:
             data=self.data[index : index + 1],
             sample_axes=self.sample_axes,
             value_range=self.value_range,
+        )
+
+    def slice(self, start: int, length: int) -> Self:
+        """Return consecutive rows as a batch of the same class.
+
+        Args:
+            start: Index of the first row.
+            length: Number of rows; cut short at the end of the batch.
+
+        Returns:
+            The sub-batch, whose ``data`` is a view of this batch's.
+        """
+        return replace(
+            self,
+            ids=self.ids[start : start + length],
+            columns=self.columns.slice(start, length),
+            data=self.data[start : start + length],
         )

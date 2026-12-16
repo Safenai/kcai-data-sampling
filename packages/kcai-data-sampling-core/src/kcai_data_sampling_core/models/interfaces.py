@@ -20,9 +20,9 @@ class SamplingInterfaceConfig(BaseModel):
     Attributes:
         storage: Storage override for this interface.
         errors: Error-handling override for this interface.
-        transform_batch_size: Target ``(B, *sample)`` batch handed to ``apply``
-            (n-ary stages floor it). Defaults to the loader's
-            ``load_batch_size`` when unset.
+        transform_batch_size: Number of samples handed to ``apply`` at once,
+            capped by the loader's ``load_batch_size``. The outputs of every
+            transformation on those samples are held in memory together.
         outputs: Where the generated samples land (ledger + payload store).
         transformations: List of transformations, each applied independently
             to the same selection; order fixes only the output order. Each
@@ -37,10 +37,10 @@ class SamplingInterfaceConfig(BaseModel):
 
     storage: StorageConfig | None = None
     errors: ErrorsConfig | None = None
-    transform_batch_size: int | None = Field(
-        default=None,
+    transform_batch_size: int = Field(
+        default=1,
         gt=0,
-        description="Target transform batch; defaults to the loader's load_batch_size.",
+        description="Number of samples handed to a transformation at once, capped by load_batch_size.",
     )
     outputs: SamplingOutputsConfig = Field(description="Ledger + payload store configuration.")
     transformations: list[TransformationConfig] = Field(

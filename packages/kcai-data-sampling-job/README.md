@@ -45,10 +45,28 @@ decodes a selection into memory, runs every configured transformation over that
 chunk through the runner, encodes each output as a payload, buffers the metadata
 rows, and drops the chunk.
 
-**Batching changes nothing in the output.** Transformations are unary and the
-pairing is chunk-local, so the same selection yields byte-identical results at
-any `load_batch_size`. That is why randomness is seeded per parent sample rather
-than per batch.
+**Batching never changes the rows nor their order.** Without a model, the values
+do not change either: the same selection yields byte-identical results at any
+batch size. That is why randomness is seeded per parent sample rather than per
+batch. Models are the exception, see below.
+
+### Batch size
+
+`operations.transform_batch_size` is the number of samples handed to a
+transformation at once. It defaults to 1 and cannot exceed `load_batch_size`.
+
+- **Speed.** Time-series transformations usually run faster on a batch. Image
+  transformations gain little. For a model, measure it: a batch can be slower
+  than single samples on a CPU.
+- **Memory.** The outputs of a batch are held together, so memory grows with
+  `transform_batch_size` × the number of transformations (each swept value
+  counts as one) × the size of a sample, plus what a model needs for the batch.
+- **Reproducibility with a model.** A model may round differently from one batch
+  size to another, so a few output values can change slightly while the sample
+  `id` stays the same. Keep 1 for the closest reproducibility. Even then, results
+  are only comparable on the same machine, device, library versions and number of
+  threads. A model must be in evaluation mode: in training mode, batch
+  normalization mixes the samples of a batch.
 
 **There is no chain.** Every transformation is applied to the *same* source
 sample and each output is its own row — no intermediate stage, no
