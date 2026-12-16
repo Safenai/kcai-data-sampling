@@ -7,8 +7,12 @@ the payload files hold the pixels.
 Payload rows are encoded to bytes in memory and buffered; ``flush()`` writes
 them. ``flush_batch_size`` bounds the buffer, so the writer never holds more
 than that many encoded rows in memory.
+
+With ``write_threads`` above 1, a pool of threads encodes and writes the files
+while the job goes on; at most twice that many samples wait, not yet encoded.
 """
 
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -30,6 +34,8 @@ class ImagesOutputWriter(OutputWriter):
 
     The file format is two hooks, ``suffix`` and :meth:`encode`; the other
     payload writers (``npy``) subclass this one and override only those.
+    :meth:`encode` must not change the writer: several threads may call it at
+    once.
 
     Attributes:
         name: Unique writer name.
@@ -46,8 +52,8 @@ class ImagesOutputWriter(OutputWriter):
             config: Writer configuration; ``samples_dir`` (payload directory
                 pattern, ``{selection}`` substitutable), ``write_samples``
                 (emit files or trace-only), ``flush_batch_size`` (payload
-                rows buffered before a flush) and ``png_compression`` (0 to
-                9) are honored.
+                rows buffered before a flush), ``png_compression`` (0 to 9)
+                and ``write_threads`` (1 for the main thread) are honored.
         """
         config = config or {}
         super().__init__(name, config)
@@ -55,7 +61,10 @@ class ImagesOutputWriter(OutputWriter):
         self.write_samples = bool(config.get("write_samples", True))
         self.flush_batch_size = config.get("flush_batch_size", 5)
         self.png_compression = config.get("png_compression", 6)
+        self.write_threads = config.get("write_threads", 1)
         self._buffer: list[tuple[Path, bytes]] = []
+        self._pool: ThreadPoolExecutor | None = None
+        self._pending: dict[Path, Future[None]] = {}
 
     def encode(self, x: np.ndarray) -> bytes:
         """Encode one sample to the payload file's bytes.
@@ -70,10 +79,11 @@ class ImagesOutputWriter(OutputWriter):
 
     @override
     def add_payload(self, selection_name: str, output: Output) -> str | None:
-        """Encode one output row to payload bytes and buffer it.
+        """Encode one output row and buffer it, or hand it to the threads.
 
-        The artifact name is content-addressed, so buffering and flush order
-        cannot change the pixels on disk. No file is written until ``flush()``.
+        The artifact name is content-addressed and computed here, so neither
+        the flush order nor the threads can change the pixels on disk or the
+        ledger.
 
         Args:
             selection_name: The selection the row belongs to; substituted
@@ -92,11 +102,59 @@ class ImagesOutputWriter(OutputWriter):
             suffix=self.suffix,
         )
         if self.write_samples:
-            samples_dir = Path(self.samples_dir.format(selection=selection_name))
-            self._buffer.append((samples_dir / artifact, self.encode(output.x)))
+            path = Path(self.samples_dir.format(selection=selection_name)) / artifact
+            if self.write_threads > 1:
+                self._submit(path, output.x)
+                return artifact
+            self._buffer.append((path, self.encode(output.x)))
             if len(self._buffer) >= self.flush_batch_size:
                 self.flush()
         return artifact
+
+    def _submit(self, path: Path, x: np.ndarray) -> None:
+        """Hand one sample to the threads, waiting first when too many do.
+
+        A path already waiting is skipped: the name covers the content, and two
+        threads must not write one file at the same time.
+
+        Args:
+            path: The payload file.
+            x: The sample array.
+        """
+        while self._pending and (
+            len(self._pending) >= 2 * self.write_threads or next(iter(self._pending.values())).done()
+        ):
+            self._wait_for_oldest()
+        if path in self._pending:
+            return
+        if self._pool is None:
+            self._pool = ThreadPoolExecutor(self.write_threads, thread_name_prefix="kcai-write")
+        self._pending[path] = self._pool.submit(self._encode_and_write, path, x)
+
+    def _encode_and_write(self, path: Path, x: np.ndarray) -> None:
+        """Encode one sample and write its file (runs in a thread).
+
+        Args:
+            path: The payload file.
+            x: The sample array.
+        """
+        _write(path, self.encode(x))
+
+    def _wait_for_oldest(self) -> None:
+        """Wait for the oldest waiting sample; its error, if any, stops the job."""
+        future = self._pending.pop(next(iter(self._pending)))
+        try:
+            future.result()
+        except BaseException:
+            self._pending.clear()
+            self._close_pool()
+            raise
+
+    def _close_pool(self) -> None:
+        """Stop the threads; the samples not started yet are dropped."""
+        if self._pool is not None:
+            self._pool.shutdown(cancel_futures=True)
+            self._pool = None
 
     @override
     def add_rows(self, selection_name: str, rows: list[dict[str, Any]]) -> None:
@@ -112,10 +170,24 @@ class ImagesOutputWriter(OutputWriter):
     def flush(self) -> None:
         """Write all buffered payloads, then clear the buffer.
 
-        Payload files are written synchronously here — called by the job at
-        selection end, and by the writer itself once the threshold is reached.
+        Called by the job at selection end, and by the writer itself once the
+        threshold is reached. With several threads, waits until every file is
+        written, then stops them.
         """
         for path, data in self._buffer:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
+            _write(path, data)
         self._buffer.clear()
+        while self._pending:
+            self._wait_for_oldest()
+        self._close_pool()
+
+
+def _write(path: Path, data: bytes) -> None:
+    """Write one payload file, creating its directory.
+
+    Args:
+        path: The payload file.
+        data: The file bytes.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)

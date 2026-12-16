@@ -16,8 +16,8 @@ class OutputWriter:
 
     Generic methods are mostly no-ops: a subclass implements the role it
     owns (payload encoding, or ledger row buffering) and inherits the other.
-    ``add_payload``/``add_rows`` only buffer in memory; no I/O happens until
-    ``flush()``.
+    ``add_payload``/``add_rows`` may buffer in memory, or write in the
+    background; everything is on disk once ``flush()`` returns.
 
     Attributes:
         name: Unique writer name.
@@ -39,8 +39,8 @@ class OutputWriter:
     def add_payload(self, selection_name: str, output: Any) -> str | None:
         """Encode one output to payload bytes; return its artifact name.
 
-        Buffers in memory; no I/O happens until ``flush()``. Writers that own
-        no payload (the ledger) return ``None``.
+        The file is on disk once ``flush()`` returns, possibly earlier. Writers
+        that own no payload (the ledger) return ``None``.
 
         Args:
             selection_name: The selection the output belongs to.

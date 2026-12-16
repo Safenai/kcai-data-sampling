@@ -125,7 +125,33 @@ Measured on one laptop core, per 1208×1928 image:
 | 6 (default) | 563 ms, 2.2 MB | 1031 ms, 3.8 MB |
 | 9 | 4319 ms, 2.1 MB | not measured |
 
-When a job is slow, above all on a GPU that waits for the files, try 1 first.
+`outputs.write_threads` sets how many CPU threads encode and write the files. The
+default, 1, writes them in the main thread, so the transformations wait. With 2 or
+more, the files are written in the background while the next samples are computed.
+The files and the ledger are the same whatever the number.
+
+| Threads | Level 6, after `fgsm` | Level 1, after `fgsm` |
+| --- | --- | --- |
+| 1 (default) | 1031 ms per image | 226 ms |
+| 2 | 518 ms | 114 ms |
+| 4 | 268 ms | 57 ms |
+
+- **Memory.** Up to 2 × `write_threads` samples wait uncompressed, about 9 MB each
+  for a 1208×1928 image.
+- **Errors.** A file that cannot be written stops the job.
+- **Other formats.** `npy` files use the threads too, but gain little: they are not
+  compressed.
+
+When a job is slow, above all on a GPU that waits for the files, try
+`png_compression: 1` first, then raise `write_threads` up to the number of free CPU
+cores.
+
+```yaml
+operations:
+  outputs:
+    png_compression: 1
+    write_threads: 4
+```
 
 ## Time series
 

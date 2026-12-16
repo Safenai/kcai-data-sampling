@@ -26,6 +26,9 @@ class SamplingOutputsConfig(BaseModel):
             sample file (``images`` for PNG, ``npy`` for any array).
         png_compression: Compression level of the PNG files, from 0 (none,
             fastest) to 9 (smallest, slowest). Lossless at every level.
+        write_threads: CPU threads that encode and write the sample files.
+            ``1`` does it in the main thread, between two transformations;
+            more do it in the background.
         flush_batch_size: Output rows buffered before a parquet write; also
             bounds the payload writer's in-memory buffer.
         include: Source columns passed through to the ledger, fnmatch wildcard
@@ -53,6 +56,11 @@ class SamplingOutputsConfig(BaseModel):
         ge=0,
         le=9,
         description="PNG compression level: 0 (none, fastest) to 9 (smallest, slowest); lossless.",
+    )
+    write_threads: int = Field(
+        default=1,
+        gt=0,
+        description="CPU threads that encode and write the sample files; 1 uses the main thread.",
     )
     flush_batch_size: int = Field(
         default=5,

@@ -206,6 +206,7 @@ def _build_writers(
                 "write_samples": outputs.write_samples,
                 "flush_batch_size": outputs.flush_batch_size,
                 "png_compression": outputs.png_compression,
+                "write_threads": outputs.write_threads,
             },
         )
     elif payload_format == "images":
