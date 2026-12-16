@@ -168,13 +168,15 @@ class TimeSeriesTransformation(UnaryTransformation):
         """
         assert self.seed is not None
         params_key = json.dumps(self.params, sort_keys=True, default=str)
-        return [
-            [
+        windows = [(s, tuple(window)) for s, window in zip(series, channels, strict=True)]
+        keys = {
+            (s, window): [
                 int.from_bytes(hashlib.sha1(f"{self.seed}::{s}::{c}::{params_key}".encode()).digest()[:16], "big")
                 for c in window
             ]
-            for s, window in zip(series, channels, strict=True)
-        ]
+            for s, window in set(windows)
+        }
+        return [keys[window] for window in windows]
 
     def apply_on_clock(self, xs: np.ndarray, keys: list[list[int]], origins: np.ndarray) -> np.ndarray:
         """Map the windows of a stochastic algorithm, drawing by position on the series clock.

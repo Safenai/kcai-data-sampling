@@ -14,6 +14,9 @@ Each step takes a fixed block of Philox counters (one counter gives four
 64-bit numbers), so step ``t`` starts at counter ``t * blocks``. The counter
 wraps modulo ``2**256``, so a step before the clock's origin (a negative
 position) is read the same way.
+
+Since a value depends on its position only, windows of one series that overlap or
+touch are read together: their shared range is drawn once, then cut.
 """
 
 import numpy as np
@@ -23,6 +26,49 @@ _PER_COUNTER = 4
 
 #: The Philox counter is 256 bits: positions wrap modulo this.
 _COUNTER_MODULUS = 2**256
+
+
+def _read_stream(key: int, origin: int, steps: int, draws: int) -> np.ndarray:
+    """Read consecutive steps of one stream.
+
+    Args:
+        key: The Philox key of the stream.
+        origin: The first step read.
+        steps: How many steps to read.
+        draws: Numbers needed per step.
+
+    Returns:
+        ``(steps, draws)`` float64 in ``[0, 1)``.
+    """
+    blocks = -(-draws // _PER_COUNTER)
+    counter = (origin * blocks) % _COUNTER_MODULUS
+    raw = np.random.Philox(key=key, counter=counter).random_raw(steps * blocks * _PER_COUNTER)
+    raw = raw.reshape(steps, blocks * _PER_COUNTER)[:, :draws]
+    uniforms: np.ndarray = (raw >> np.uint64(11)) * 2.0**-53
+    return uniforms
+
+
+def _read_windows(key: int, starts: list[int], width: int, draws: int) -> np.ndarray:
+    """Read several windows of one stream.
+
+    Their whole range is read once and cut, unless it is longer than the
+    windows themselves (windows far apart): never more steps than requested.
+
+    Args:
+        key: The Philox key of the stream.
+        starts: The first step of each window, in any order.
+        width: Steps per window.
+        draws: Numbers needed per step.
+
+    Returns:
+        ``(len(starts), width, draws)`` float64 in ``[0, 1)``.
+    """
+    first = min(starts)
+    span = max(starts) - first + width
+    if span > len(starts) * width:
+        return np.stack([_read_stream(key, start, width, draws) for start in starts])
+    shared = _read_stream(key, first, span, draws)
+    return np.stack([shared[start - first : start - first + width] for start in starts])
 
 
 def positional_uniforms(
@@ -51,14 +97,14 @@ def positional_uniforms(
         raise ValueError(f"expected one key per window, got {len(keys)} for {len(origins)}")
     if any(len(window) != channels for window in keys):
         raise ValueError(f"expected one key per channel, {channels} per window")
-    blocks = -(-draws // _PER_COUNTER)
     out = np.empty((len(keys), width, channels, draws))
-    for b, (window, origin) in enumerate(zip(keys, origins, strict=True)):
-        counter = (int(origin) * blocks) % _COUNTER_MODULUS
-        for c, key in enumerate(window):
-            raw = np.random.Philox(key=key, counter=counter).random_raw(width * blocks * _PER_COUNTER)
-            raw = raw.reshape(width, blocks * _PER_COUNTER)[:, :draws]
-            out[b, :, c] = (raw >> np.uint64(11)) * 2.0**-53
+    same_keys: dict[tuple[int, ...], list[int]] = {}
+    for b, window in enumerate(keys):
+        same_keys.setdefault(tuple(window), []).append(b)
+    for window_keys, rows in same_keys.items():
+        starts = [int(origins[b]) for b in rows]
+        for c, key in enumerate(window_keys):
+            out[rows, :, c] = _read_windows(key, starts, width, draws)
     return out
 
 

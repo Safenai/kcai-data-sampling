@@ -60,6 +60,20 @@ def test_uniforms_are_in_the_unit_interval_and_differ_by_key() -> None:
     assert not np.array_equal(u[0], u[1])
 
 
+@pytest.mark.parametrize(
+    "origins",
+    [[-5, 3, 11, 19], [0, 20, 40, 60], [40, 0, 40, 7], [0, 1000, 5, 10**12]],
+    ids=["overlapping", "adjacent", "unordered", "far apart"],
+)
+def test_windows_read_together_equal_windows_read_alone(origins: list[int]) -> None:
+    """Sharing a read between the windows of a batch never changes a value, whatever their positions."""
+    keys = [[KEY, KEY + 1], [KEY, KEY + 1], [KEY + 2, KEY + 1], [KEY, KEY + 1]]
+    together = positional_uniforms(keys, np.array(origins), width=20, channels=2, draws=2)
+    for b, (window, origin) in enumerate(zip(keys, origins, strict=True)):
+        alone = positional_uniforms([window], np.array([origin]), width=20, channels=2, draws=2)
+        assert np.array_equal(together[b], alone[0])
+
+
 def test_one_key_per_window_is_required() -> None:
     with pytest.raises(ValueError, match="one key per window"):
         positional_uniforms([[KEY]], np.array([0, 1]), width=4, channels=1, draws=1)
