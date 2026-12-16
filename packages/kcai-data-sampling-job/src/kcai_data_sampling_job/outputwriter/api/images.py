@@ -45,14 +45,16 @@ class ImagesOutputWriter(OutputWriter):
             name: Unique writer name.
             config: Writer configuration; ``samples_dir`` (payload directory
                 pattern, ``{selection}`` substitutable), ``write_samples``
-                (emit files or trace-only) and ``flush_batch_size`` (payload
-                rows buffered before a flush) are honored.
+                (emit files or trace-only), ``flush_batch_size`` (payload
+                rows buffered before a flush) and ``png_compression`` (0 to
+                9) are honored.
         """
         config = config or {}
         super().__init__(name, config)
         self.samples_dir = config.get("samples_dir", "outputs/image/")
         self.write_samples = bool(config.get("write_samples", True))
         self.flush_batch_size = config.get("flush_batch_size", 5)
+        self.png_compression = config.get("png_compression", 6)
         self._buffer: list[tuple[Path, bytes]] = []
 
     def encode(self, x: np.ndarray) -> bytes:
@@ -64,7 +66,7 @@ class ImagesOutputWriter(OutputWriter):
         Returns:
             The PNG file bytes.
         """
-        return png_bytes(x)
+        return png_bytes(x, self.png_compression)
 
     @override
     def add_payload(self, selection_name: str, output: Output) -> str | None:

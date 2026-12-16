@@ -78,15 +78,16 @@ def artifact_name(selection_name: str, output_id: str, x: np.ndarray, suffix: st
     return f"{selection_name}__{output_id}__{c6}.{suffix}"
 
 
-def png_bytes(x: np.ndarray) -> bytes:
+def png_bytes(x: np.ndarray, compression: int = 6) -> bytes:
     """Encode an HxW uint8 array to PNG bytes without touching the disk.
 
     Args:
         x: ``(H, W, 3|4)`` uint8 array.
+        compression: Level from 0 (none, fastest) to 9 (smallest, slowest).
 
     Returns:
         The PNG file bytes.
     """
     buffer = io.BytesIO()
-    Image.fromarray(np.ascontiguousarray(x)).save(buffer, format="PNG")
+    Image.fromarray(np.ascontiguousarray(x)).save(buffer, format="PNG", compress_level=compression)
     return buffer.getvalue()

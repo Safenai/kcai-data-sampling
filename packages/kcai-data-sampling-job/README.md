@@ -108,6 +108,25 @@ writer: `images` (the default) encodes each sample as a PNG, which needs an
 8-bit image; `npy` saves any array with `np.save`, dtype and shape kept exactly,
 which is what time-series windows need.
 
+### Speed of the image files
+
+Compressing the PNG files often takes most of the time of an image job.
+`outputs.png_compression` sets the level, from 0 (no compression, fastest) to 9
+(smallest, slowest); the default is 6. PNG is lossless: the pixels, the file names
+and the ledger are the same at every level.
+
+Measured on one laptop core, per 1208×1928 image:
+
+| Level | Original image | After `fgsm` |
+| --- | --- | --- |
+| 0 | 83 ms, 9.3 MB | 127 ms, 9.3 MB |
+| 1 | 154 ms, 2.7 MB | 227 ms, 4.4 MB |
+| 3 | 220 ms, 2.5 MB | 327 ms, 4.2 MB |
+| 6 (default) | 563 ms, 2.2 MB | 1031 ms, 3.8 MB |
+| 9 | 4319 ms, 2.1 MB | not measured |
+
+When a job is slow, above all on a GPU that waits for the files, try 1 first.
+
 ## Time series
 
 The `timeseries_parquet` loader reads **one row per series**: an id, a values

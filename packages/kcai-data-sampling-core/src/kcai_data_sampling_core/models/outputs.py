@@ -8,7 +8,8 @@ generic core configures the output writer, which may hold any datatype.
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from typing import Self
 
 
 class SamplingOutputsConfig(BaseModel):
@@ -23,6 +24,8 @@ class SamplingOutputsConfig(BaseModel):
             ``{selection}`` substitutable by the selection name.
         payload_format: The registered payload writer that encodes each
             sample file (``images`` for PNG, ``npy`` for any array).
+        png_compression: Compression level of the PNG files, from 0 (none,
+            fastest) to 9 (smallest, slowest). Lossless at every level.
         flush_batch_size: Output rows buffered before a parquet write; also
             bounds the payload writer's in-memory buffer.
         include: Source columns passed through to the ledger, fnmatch wildcard
@@ -44,6 +47,12 @@ class SamplingOutputsConfig(BaseModel):
     payload_format: str = Field(
         default="images",
         description="Registered payload writer: 'images' (PNG) or 'npy' (any array).",
+    )
+    png_compression: int = Field(
+        default=6,
+        ge=0,
+        le=9,
+        description="PNG compression level: 0 (none, fastest) to 9 (smallest, slowest); lossless.",
     )
     flush_batch_size: int = Field(
         default=5,
@@ -80,3 +89,20 @@ class SamplingOutputsConfig(BaseModel):
         if v == "parquet":
             raise ValueError("payload_format 'parquet' is the ledger writer, not a payload format")
         return v
+
+    @model_validator(mode="after")
+    def _compression_needs_png(self) -> Self:
+        """Refuse a compression level that the payload format would ignore.
+
+        Returns:
+            The validated configuration.
+
+        Raises:
+            ValueError: If ``png_compression`` is changed for another format
+                than ``images``.
+        """
+        if self.payload_format != "images" and self.png_compression != 6:
+            raise ValueError(
+                f"png_compression only applies to payload_format 'images', not {self.payload_format!r}: remove it"
+            )
+        return self
