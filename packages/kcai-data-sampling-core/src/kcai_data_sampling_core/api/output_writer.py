@@ -67,3 +67,10 @@ class OutputWriter:
         Called by the job at selection end, and by a writer itself once a
         threshold is reached. The base writes nothing.
         """
+
+    def abort(self) -> None:
+        """Drop what is not written yet and release the writer's resources.
+
+        Called by the job when it fails, instead of :meth:`flush`. The base
+        does nothing.
+        """

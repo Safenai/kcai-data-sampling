@@ -114,6 +114,20 @@ class SamplingJob:
             RuntimeError: If a selection's failure rate exceeds
                 ``errors.max_failure_rate``.
         """
+        try:
+            return self._run_selections()
+        except BaseException:
+            for writer in (self.payload_writer, self.ledger_writer):
+                if writer is not None:
+                    writer.abort()
+            raise
+
+    def _run_selections(self) -> dict[str, int]:
+        """Process every selection, and flush the writers after each one.
+
+        Returns:
+            The number of emitted output rows per selection name.
+        """
         summary: dict[str, int] = {}
         from tqdm import tqdm
 

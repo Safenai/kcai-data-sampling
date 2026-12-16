@@ -13,6 +13,7 @@ while the job goes on; at most twice that many samples wait, not yet encoded.
 """
 
 from concurrent.futures import Future, ThreadPoolExecutor
+import logging
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -22,6 +23,8 @@ import numpy as np
 from typing_extensions import override
 
 from kcai_data_sampling_job.utils.images import artifact_name, png_bytes
+
+logger = logging.getLogger(__name__)
 
 
 class ImagesOutputWriter(OutputWriter):
@@ -117,6 +120,9 @@ class ImagesOutputWriter(OutputWriter):
         A path already waiting is skipped: the name covers the content, and two
         threads must not write one file at the same time.
 
+        The thread gets a copy: the transformation may reuse its array, and
+        ``x`` is often a view that would keep its whole batch in memory.
+
         Args:
             path: The payload file.
             x: The sample array.
@@ -129,7 +135,7 @@ class ImagesOutputWriter(OutputWriter):
             return
         if self._pool is None:
             self._pool = ThreadPoolExecutor(self.write_threads, thread_name_prefix="kcai-write")
-        self._pending[path] = self._pool.submit(self._encode_and_write, path, x)
+        self._pending[path] = self._pool.submit(self._encode_and_write, path, np.array(x))
 
     def _encode_and_write(self, path: Path, x: np.ndarray) -> None:
         """Encode one sample and write its file (runs in a thread).
@@ -146,8 +152,7 @@ class ImagesOutputWriter(OutputWriter):
         try:
             future.result()
         except BaseException:
-            self._pending.clear()
-            self._close_pool()
+            self.abort()
             raise
 
     def _close_pool(self) -> None:
@@ -180,6 +185,21 @@ class ImagesOutputWriter(OutputWriter):
         while self._pending:
             self._wait_for_oldest()
         self._close_pool()
+
+    @override
+    def abort(self) -> None:
+        """Drop the waiting samples and stop the threads.
+
+        The files being written are finished first. An error among them is
+        logged: the job is already stopping on another one.
+        """
+        self._buffer.clear()
+        self._close_pool()
+        for path, future in self._pending.items():
+            error = None if future.cancelled() else future.exception()
+            if error is not None:
+                logger.error("Could not write %s: %s", path, error)
+        self._pending.clear()
 
 
 def _write(path: Path, data: bytes) -> None:

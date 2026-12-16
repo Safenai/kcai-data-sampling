@@ -4,13 +4,16 @@ Whatever the number of threads, a run gives the same files and the same ledger.
 The number of waiting samples is bounded, and a failed write stops the job.
 """
 
+import gc
 from pathlib import Path
 import threading
 import time
 from types import SimpleNamespace
+import weakref
 
 from kcai_data_sampling_core.models.config import JobConfig
 from kcai_data_sampling_job.cli import run
+from kcai_data_sampling_job.job import SamplingJob
 from kcai_data_sampling_job.outputwriter.api.images import ImagesOutputWriter
 from kcai_data_sampling_job.outputwriter.api.npy import NpyOutputWriter
 import numpy as np
@@ -111,6 +114,66 @@ def test_a_failed_write_stops_the_job(raw_bytes_data, tmp_path, monkeypatch, thr
     with pytest.raises(OSError, match="disk full"):
         run(_config(raw_bytes_data, tmp_path, write_threads=threads))
     assert not _write_threads()
+
+
+def test_a_transformation_may_reuse_its_array(tmp_path) -> None:
+    """A waiting sample keeps its values when the next one overwrites the array."""
+    gate = threading.Event()
+
+    class Writer(NpyOutputWriter):
+        def encode(self, x: np.ndarray) -> bytes:
+            gate.wait(10)
+            return super().encode(x)
+
+    writer = Writer("npy", {"samples_dir": str(tmp_path), "write_threads": 2})
+    shared = np.zeros((4, 4, 4), np.uint8)
+    names = []
+    for i in range(4):
+        shared[...] = i
+        names.append(writer.add_payload("s", SimpleNamespace(id=f"{i:012x}", x=shared)))
+    gate.set()
+    writer.flush()
+    assert [np.unique(np.load(tmp_path / name)).tolist() for name in names] == [[0], [1], [2], [3]]
+
+
+def test_a_waiting_sample_does_not_keep_its_batch(tmp_path) -> None:
+    """Only the sample waits in memory, not the batch it is a view of."""
+    gate = threading.Event()
+
+    class Writer(NpyOutputWriter):
+        def encode(self, x: np.ndarray) -> bytes:
+            gate.wait(10)
+            return super().encode(x)
+
+    writer = Writer("npy", {"samples_dir": str(tmp_path), "write_threads": 2})
+    batch = np.zeros((100, 4, 4, 4), np.uint8)
+    alive = weakref.ref(batch)
+    writer.add_payload("s", SimpleNamespace(id="0" * 12, x=batch[0]))
+    del batch
+    gc.collect()
+    assert alive() is None
+    gate.set()
+    writer.flush()
+
+
+def test_a_job_that_fails_elsewhere_stops_the_threads(raw_bytes_data, tmp_path, monkeypatch, caplog) -> None:
+    """The job's own error comes out, a failed write is logged, no thread is left."""
+    started = threading.Event()
+
+    def broken_write(self, x: np.ndarray) -> bytes:
+        started.set()
+        raise OSError("disk full")
+
+    def broken_row(*args) -> dict:
+        assert started.wait(10)
+        raise RuntimeError("job failed")
+
+    monkeypatch.setattr(ImagesOutputWriter, "encode", broken_write)
+    monkeypatch.setattr(SamplingJob, "_row", staticmethod(broken_row))
+    with pytest.raises(RuntimeError, match="job failed"):
+        run(_config(raw_bytes_data, tmp_path, write_threads=2))
+    assert not _write_threads()
+    assert "disk full" in caplog.text
 
 
 def test_identical_outputs_are_written_once(tmp_path) -> None:

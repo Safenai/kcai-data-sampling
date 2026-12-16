@@ -168,7 +168,8 @@ The files and the ledger are the same whatever the number.
 
 - **Memory.** Up to 2 × `write_threads` samples wait uncompressed, about 9 MB each
   for a 1208×1928 image.
-- **Errors.** A file that cannot be written stops the job.
+- **Errors.** A file that cannot be written stops the job, and a job that fails stops
+  the threads.
 - **Other formats.** `npy` files use the threads too, but gain little: they are not
   compressed.
 
