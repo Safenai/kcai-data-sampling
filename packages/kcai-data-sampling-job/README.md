@@ -68,6 +68,19 @@ transformation at once. It defaults to 1 and cannot exceed `load_batch_size`.
   threads. A model must be in evaluation mode: in training mode, batch
   normalization mixes the samples of a batch.
 
+Measured on one NVIDIA A40, a batch of 4 against 1, with LaMa (`inpaint`) and
+YOLOv8n (`fgsm`). The speed is that of the whole model step, with the work done on
+the CPU around the model:
+
+| Images | Speed | GPU memory |
+| --- | --- | --- |
+| 256×256 | 1.8× | 1.6× (LaMa), 3× (YOLOv8n) |
+| 1208×1928 | 1.1× (LaMa), 1.05× (YOLOv8n, within the noise) | 3× (LaMa), 4× (YOLOv8n) |
+
+Whole jobs on 1208×1928 images were not measurably faster: most of their time goes
+into writing the image files (see "Speed of the image files" below). Keep 1 for
+large images. This setting does not spread the work over several GPUs.
+
 ### Device
 
 `compute.device` selects where the models run: `auto` (the default) uses the GPU
@@ -75,6 +88,10 @@ when torch finds one and the CPU otherwise, `cpu` and `cuda` force the choice.
 `cuda` without a GPU is refused. The value is passed to a model whose constructor
 has a `device` parameter, unless the model's own `params` already set it. The
 other transformations always run on the CPU.
+
+A model gives slightly different values on a CPU and on a GPU. With `auto`, the same
+configuration can therefore give different pixels on two machines: set `cpu` or
+`cuda` when the results must be reproduced.
 
 ### Reading threads
 
