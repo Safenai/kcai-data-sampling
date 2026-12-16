@@ -62,7 +62,7 @@ def execute(arg_list: list[str] | None = None) -> None:
 
     Raises:
         SystemExit: With code 1 when a configuration file is missing, is not
-            valid YAML, or the configuration is refused; the reason is logged,
+            valid YAML or not a mapping, or the configuration is refused; the reason is logged,
             without a traceback.
     """
     args = parse_args(arg_list)
@@ -75,11 +75,16 @@ def execute(arg_list: list[str] | None = None) -> None:
             raise SystemExit(1)
         with config_path.open() as stream:
             try:
-                config.update(yaml.safe_load(stream))
+                content = yaml.safe_load(stream)
             except yaml.YAMLError as exc:
                 logger.error("Failed to parse job configuration: %s", config_file)
                 print(exc)
                 raise SystemExit(1) from None
+        if not isinstance(content, dict):
+            found = "an empty file" if content is None else f"a {type(content).__name__}"
+            logger.error("The job configuration must be a mapping of keys, got %s: %s", found, config_file)
+            raise SystemExit(1)
+        config.update(content)
 
     if args.save_config:
         save_path = Path(args.save_config).resolve()

@@ -104,6 +104,26 @@ def test_execute_exits_on_a_yaml_parse_error(monkeypatch, tmp_path: Path, caplog
     assert calls == []
 
 
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [("", "an empty file"), ("# only a comment\n", "an empty file"), ("- a\n- b\n", "a list"), ("job\n", "a str")],
+)
+def test_execute_exits_on_a_config_that_is_not_a_mapping(
+    monkeypatch, tmp_path: Path, caplog, text: str, found: str
+) -> None:
+    """Valid YAML that is not a mapping is logged and exits with code 1, without calling ``run``."""
+    config_path = tmp_path / "cfg.yaml"
+    config_path.write_text(text)
+    calls: list[dict] = []
+    monkeypatch.setattr(job_cli, "run", lambda config: calls.append(config))
+
+    with pytest.raises(SystemExit) as exit_info:
+        execute(["-p", str(config_path)])
+    assert exit_info.value.code == 1
+    assert f"must be a mapping of keys, got {found}" in caplog.text
+    assert calls == []
+
+
 def test_execute_reports_a_refused_config_without_a_traceback(tmp_path: Path, caplog) -> None:
     """A config refused at load exits with code 1 and logs only the reasons.
 
