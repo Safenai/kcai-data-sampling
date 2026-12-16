@@ -132,6 +132,12 @@ writer: `images` (the default) encodes each sample as a PNG, which needs an
 8-bit image; `npy` saves any array with `np.save`, dtype and shape kept exactly,
 which is what time-series windows need.
 
+**Images are always written as PNG, which is lossless**: the file holds exactly the
+pixels the transformation produced. JPEG output is not offered, because it would
+change the pixels again, enough to erase a small perturbation such as `fgsm`. To
+study JPEG artifacts, use the `image_compression` transformation of
+`kcai-data-sampling-albumentation`.
+
 ### Speed of the image files
 
 Compressing the PNG files often takes most of the time of an image job.
