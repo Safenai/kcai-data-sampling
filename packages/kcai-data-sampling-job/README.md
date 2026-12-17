@@ -332,6 +332,10 @@ can write several campaigns into separate directories. With several loaders, the
 names must differ and `path` must contain `{selection}`. The `include` list names
 source columns to carry into the ledger beyond the generated ones.
 
+Without an `id_column`, a row's id is its number in the dataset, counted before the
+`filters`: the same row keeps its id under another filter. Adding or removing rows
+changes it, so prefer an `id_column`.
+
 ## Extending it
 
 The job discovers its parts through entry points, so a package can add a

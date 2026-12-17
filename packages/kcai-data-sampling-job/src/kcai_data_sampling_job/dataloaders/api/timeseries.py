@@ -54,7 +54,7 @@ from typing_extensions import override
 
 from kcai_data_sampling_job.dataloaders.api.parquet import _match_wildcard_arrow
 from kcai_data_sampling_job.dataloaders.errors import add_skip_hint, count_selected, files_to_skip
-from kcai_data_sampling_job.dataloaders.filters import build_filter_condition
+from kcai_data_sampling_job.dataloaders.filters import build_filter_condition, filter_rows
 
 logger = logging.getLogger(__name__)
 
@@ -715,23 +715,6 @@ class TimeSeriesDataSelection(DataSelection):
             value_range=self.value_range,
         )
 
-    def _filter_record(self, record: pa.RecordBatch, row_offset: int) -> tuple[pa.RecordBatch, list[int]]:
-        """Filter one Arrow record, returning survivors and their global row indices."""
-        assert self.filter_expr is not None
-        index_column = "_timeseries_row_index"
-        while index_column in record.schema.names:
-            index_column += "_"
-        indexed = pa.Table.from_batches([record]).append_column(
-            index_column, pa.array(range(record.num_rows), pa.int64())
-        )
-        filtered = indexed.filter(self.filter_expr)
-        row_indices = [row_offset + i for i in filtered.column(index_column).to_pylist()]
-        survivors = pa.RecordBatch.from_arrays(
-            [filtered.column(name).combine_chunks() for name in record.schema.names],
-            schema=record.schema,
-        )
-        return survivors, row_indices
-
     @override
     def __iter__(self) -> Iterator[Batch]:
         if self._parquet is None:
@@ -747,10 +730,8 @@ class TimeSeriesDataSelection(DataSelection):
                 batch_size=ARROW_ROW_BATCH_SIZE, use_threads=self.threads > 1
             ):
                 raw_rows = record.num_rows
-                if self.filter_expr is None:
-                    row_indices = list(range(row_offset, row_offset + raw_rows))
-                else:
-                    record, row_indices = self._filter_record(record, row_offset)
+                record, positions = filter_rows(record, self.filter_expr)
+                row_indices = [row_offset + i for i in positions]
                 for windows, columns in self._windows_of(record, row_offset, row_indices):
                     pending_data.append(windows)
                     pending_columns.append(columns)

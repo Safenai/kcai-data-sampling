@@ -263,7 +263,7 @@ def test_a_skipped_file_counts_the_rows_its_filter_keeps(tmp_path: Path) -> None
     with pytest.raises(RuntimeError, match="1/2 rows failed"):
         run(_config(tmp_path, [loader], _skip("tabular", "on_missing_column", 0.49)))
     run(_config(tmp_path, [loader], _skip("tabular", "on_missing_column", 0.5)))
-    assert [r["parent_id"] for r in _ledger(tmp_path)] == ["1"]
+    assert [r["parent_id"] for r in _ledger(tmp_path)] == ["6"]
 
 
 @pytest.mark.parametrize("n_steps", [False, True])

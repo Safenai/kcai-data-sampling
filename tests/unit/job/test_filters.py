@@ -75,3 +75,26 @@ def test_single_value_goes_to_the_equality_function() -> None:
         )
         is sentinel
     )
+
+
+@pytest.mark.parametrize("load_batch_size", [1, 3, 10])
+def test_a_row_keeps_its_number_whatever_the_filter(tmp_path, load_batch_size: int) -> None:
+    """Without an ``id_column``, the id is the row's number in the dataset, before the filters."""
+    path = tmp_path / "rows.parquet"
+    pq.write_table(pa.table({"label": ["cat", "dog", "cat", "dog", "cat"], "image": [b"\0" * 4] * 5}), path)
+
+    def ids(**filters) -> list[str]:
+        config = ParquetImageLoaderConfig(
+            name="x",
+            path=str(path),
+            image_shape=[1, 1, 4],
+            sample_path=[{"column": "image"}],
+            load_batch_size=load_batch_size,
+            **filters,
+        )
+        (selection,) = ParquetDataLoader("x", config).get_selections()
+        selection.bootstrap(None)
+        return [i for batch in selection for i in batch.ids]
+
+    assert ids() == ["0", "1", "2", "3", "4"]
+    assert ids(filters=[{"column": "label", "values": ["dog"]}]) == ["1", "3"]
