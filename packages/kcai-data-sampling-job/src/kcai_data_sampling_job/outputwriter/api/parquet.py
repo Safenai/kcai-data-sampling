@@ -17,6 +17,26 @@ from typing_extensions import override
 
 logger = logging.getLogger(__name__)
 
+#: The columns of a ledger without rows, which has no values to infer types from.
+EMPTY_LEDGER_SCHEMA = pa.schema(
+    [
+        ("selection", pa.string()),
+        ("dataloader", pa.string()),
+        ("parent_id", pa.string()),
+        ("id", pa.string()),
+        ("algorithm", pa.string()),
+        ("family", pa.string()),
+        ("arity", pa.string()),
+        ("reversible", pa.bool_()),
+        ("properties", pa.string()),
+        ("params", pa.string()),
+        ("seed", pa.int64()),
+        ("tool_model", pa.string()),
+        ("target_model", pa.string()),
+        ("artifact", pa.string()),
+    ]
+)
+
 
 class ParquetOutputWriter(OutputWriter):
     """Ledger writer for the generated-sample rows.
@@ -57,7 +77,8 @@ class ParquetOutputWriter(OutputWriter):
         Args:
             selection_name: The selection the rows belong to; its ledger file
                 name is fixed at the first added batch.
-            rows: The row dictionaries.
+            rows: The row dictionaries; an empty list opens the ledger, so
+                that a selection without rows still gets its file.
         """
         if self.file_path is None:
             self.file_path = Path(self.path_pattern.format(selection=selection_name))
@@ -69,12 +90,13 @@ class ParquetOutputWriter(OutputWriter):
         """Write all buffered rows to the ledger, once, then reset.
 
         A single ``write_table`` is what makes the ledger byte-identical
-        whatever the flush batch size. Does nothing when no row was
-        buffered.
+        whatever the flush batch size. An open ledger without rows is written
+        empty: it replaces the one of an earlier run. Does nothing when no
+        ledger is open.
         """
-        if not self._rows or self.file_path is None:
+        if self.file_path is None:
             return
-        table = pa.Table.from_pylist(self._rows)
+        table = pa.Table.from_pylist(self._rows) if self._rows else EMPTY_LEDGER_SCHEMA.empty_table()
         pq.write_table(table, self.file_path)
         logger.info("Wrote ledger with %s rows to %s", len(self._rows), self.file_path)
         self._rows = []

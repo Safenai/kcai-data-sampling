@@ -13,11 +13,14 @@ import re
 
 from kcai_data_sampling_images.api.transformations.crop_resize import CropResize
 from kcai_data_sampling_images.api.transformations.horizontal_flip import HorizontalFlip
+from kcai_data_sampling_job.cli import run
 from kcai_data_sampling_job.dataloaders.api.parquet import ParquetDataLoader, ParquetImageLoaderConfig
 from kcai_data_sampling_job.job import GENERATOR_COLUMNS, SamplingJob
 from kcai_data_sampling_job.outputwriter.api.images import ImagesOutputWriter
 from kcai_data_sampling_job.outputwriter.api.parquet import ParquetOutputWriter
 import pyarrow.parquet as pq
+
+from tests.utils.configs import build_config, build_loader
 
 #: The 14 generator columns, in the order the job emits them.
 assert GENERATOR_COLUMNS == (
@@ -220,3 +223,17 @@ def test_zero_transformations_is_a_clean_noop(raw_bytes_data, tmp_path) -> None:
     assert job.run() == {"synthetic": 0}
     assert not (tmp_path / "ledger" / "synthetic.parquet").exists()
     assert not (tmp_path / "synthetic").exists()
+
+
+def test_a_run_without_rows_replaces_the_earlier_ledger(raw_bytes_data, tmp_path) -> None:
+    """Filters that keep nothing leave an empty ledger, not the one of the run before."""
+    _, before = _run(tmp_path, raw_bytes_data)
+    assert before.num_rows == 16
+    keep_nothing = [{"column": "id", "values": ["none"]}]
+    config = build_config(
+        loaders=[build_loader(parquet_path=raw_bytes_data, filters=keep_nothing)], output_root=tmp_path
+    )
+    assert run(config) == {"synthetic": 0}
+    after = pq.read_table(tmp_path / "ledger" / "synthetic.parquet")
+    assert after.num_rows == 0
+    assert after.column_names == list(GENERATOR_COLUMNS)

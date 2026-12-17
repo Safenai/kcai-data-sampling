@@ -171,6 +171,8 @@ class SamplingJob:
 
         self._nb_transformed = self._nb_transform_failures = 0
         self._stop_above_failure_rate(selection)
+        if self.ledger_writer is not None and self.transformations:
+            self.ledger_writer.add_rows(selection.name, [])  # no row may follow
         batches_iter = (
             tqdm(
                 selection,
