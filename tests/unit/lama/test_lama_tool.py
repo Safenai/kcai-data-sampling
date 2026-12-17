@@ -153,3 +153,36 @@ def test_built_from_bare_model_ref_carries_default_margin(cached_big_lama) -> No
     assert tool.margin == 256
     assert tool.name == "big-lama"
     assert tool.weights == cached_big_lama
+
+
+def test_device_loads_the_network_and_moves_its_inputs(cached_big_lama, monkeypatch, synthetic_batch) -> None:
+    """The checkpoint is mapped to ``device``, the inputs follow, the output is numpy.
+
+    The ``meta`` device stands in for a GPU: it has no data, so the fake network
+    checks where its inputs live and answers from the CPU.
+    """
+    torch = pytest.importorskip("torch")
+    loaded: list[str] = []
+    seen: list[str] = []
+
+    class _Net:
+        def eval(self):
+            return self
+
+        def __call__(self, image, hole):
+            seen.extend([image.device.type, hole.device.type])
+            return torch.zeros(image.shape)
+
+    def _load(path, map_location):
+        loaded.append(map_location)
+        return _Net()
+
+    monkeypatch.setattr(torch.jit, "load", _load)
+    tool = LamaTool(weights=str(cached_big_lama), device="meta")
+    masks = _region_masks(synthetic_batch)
+    out = tool.inpaint(synthetic_batch.data, masks)
+
+    assert loaded == ["meta"]
+    assert seen == ["meta", "meta"]
+    assert isinstance(out, np.ndarray)
+    assert (out[masks][:, :3] == 0).all()

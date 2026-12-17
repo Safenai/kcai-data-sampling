@@ -97,6 +97,8 @@ class AlbumentationsUnary(UnaryTransformation):
     - ``enum_maps`` — per enum parameter, the friendly name → upstream code.
     - ``pinned`` — upstream-only kwargs fixed by the spec table (shape-affecting
       knobs like ``keep_size=True``), not exposed in the config.
+    - ``grouped`` — upstream kwargs that take a mapping (``interpolation_pair``),
+      assembled from flat config parameters after the enum mapping.
     - ``geometry`` — ``"resize_back"`` (crop family), ``"crop_back"`` (pad
       family) or ``None`` (shape-preserving, the default).
 
@@ -119,6 +121,10 @@ class AlbumentationsUnary(UnaryTransformation):
     #: Upstream-only kwargs fixed by the spec table; set by subclasses.
     pinned: ClassVar[dict[str, Any]] = {}
 
+    #: Upstream kwargs that take a mapping, built from flat parameters:
+    #: upstream name → {upstream key: parameter}; set by subclasses.
+    grouped: ClassVar[dict[str, dict[str, str]]] = {}
+
     #: Shape restore mode for the crop/pad family; set by subclasses.
     geometry: ClassVar[str | None] = None
 
@@ -134,6 +140,8 @@ class AlbumentationsUnary(UnaryTransformation):
         kwargs: dict[str, Any] = dict(self.params)
         for name, mapping in self.enum_maps.items():
             kwargs[name] = mapping[kwargs[name]]
+        for upstream, members in self.grouped.items():
+            kwargs[upstream] = {key: kwargs.pop(name) for key, name in members.items()}
         kwargs.update(self.pinned)
         self._transform = self.transform_class(**kwargs)
         # Image-only ⇒ split the alpha; dual transforms must move the alpha

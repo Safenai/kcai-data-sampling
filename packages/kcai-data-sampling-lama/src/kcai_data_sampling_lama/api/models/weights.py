@@ -29,6 +29,9 @@ def weights_path(name: str) -> Path:
 def fetch(name: str, url: str) -> Path:
     """The checkpoint's path, downloaded from ``url`` on first use.
 
+    The file gets its name once complete: an interrupted download is never
+    taken for the checkpoint.
+
     Args:
         name: The checkpoint's file name inside the cache directory.
         url: The remote location to download from when the file is missing.
@@ -38,7 +41,12 @@ def fetch(name: str, url: str) -> Path:
     """
     path = weights_path(name)
     if not path.exists():
-        urllib.request.urlretrieve(url, path)
+        partial = path.with_name(f"{path.name}.{os.getpid()}.part")
+        try:
+            urllib.request.urlretrieve(url, partial)
+            partial.replace(path)
+        finally:
+            partial.unlink(missing_ok=True)
     return path
 
 

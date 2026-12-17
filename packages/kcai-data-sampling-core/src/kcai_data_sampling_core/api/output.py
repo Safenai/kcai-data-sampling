@@ -15,18 +15,25 @@ from typing import Any
 import numpy as np
 
 
+#: Row fields left out of the id. ``properties`` are declarations about the
+#: algorithm's code, not part of the recipe: leaving them out keeps the id of
+#: an output unchanged when a package starts declaring properties.
+NOT_IN_IDENTITY = ("id", "properties")
+
+
 def output_identity(fields: dict[str, Any]) -> str:
     """Derive the deterministic id of one output from its row fields.
 
     Args:
-        fields: The row fields (everything but the bitmap and the id itself).
+        fields: The row fields (everything but the bitmap). The fields named
+            in ``NOT_IN_IDENTITY`` are ignored, so a full row can be passed.
 
     Returns:
         A 12-hex sha1 over the fields, stable across runs and environments
         (``sort_keys``, ``default=str``): the id is re-derivable by any
         consumer, and two rows with the same id share the same recipe.
     """
-    identity = {k: v for k, v in fields.items() if k != "id"}
+    identity = {k: v for k, v in fields.items() if k not in NOT_IN_IDENTITY}
     return hashlib.sha1(json.dumps(identity, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:12]
 
 
@@ -37,8 +44,8 @@ class Output:
     Lineage is a reference, ``parent_id``, into the selection the run was
     given. Measurements (delta, PSNR, ...) are recomputed downstream: ``params``
     and ``seed`` replay the run. What the algorithm declares about itself
-    (``family``, ``arity``, ``reversible``) is frozen here, because a lookup
-    from ``algorithm`` gives what the code says *now*.
+    (``family``, ``arity``, ``reversible``, ``properties``) is frozen here,
+    because a lookup from ``algorithm`` gives what the code says *now*.
 
     Attributes:
         x: The generated sample itself, a numpy array.
@@ -48,6 +55,9 @@ class Output:
         family: ``"procedural"``, ``"generative"`` or ``"adversarial"``.
         arity: ``"unary"`` or ``"n-ary"``.
         reversible: Whether ``x`` is determined by ``x'``, as declared.
+        properties: The properties the algorithm declares, validated against
+            its package's schema; empty when the package requires none. Not
+            part of the id.
         params: The fully resolved algorithm parameters, as given in the config.
         seed: The random seed, ``None`` for deterministic algorithms.
         tool_model: Name of the tool model used, or ``None``.
@@ -62,6 +72,7 @@ class Output:
     family: str
     arity: str
     reversible: bool
+    properties: dict[str, Any]
 
     # what replays the run; every NULL is an assertion
     params: dict[str, Any]

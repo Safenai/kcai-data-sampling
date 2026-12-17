@@ -7,6 +7,7 @@ curated allowlist never slips past the eligibility filter, and no curated name
 is claimed by another plugin (registry collisions are refused at test time).
 """
 
+from collections.abc import Mapping
 import inspect
 import os
 import subprocess
@@ -19,7 +20,7 @@ pytest.importorskip("kcai_data_sampling_albumentation")
 pytestmark = pytest.mark.albumentation
 
 import albumentations as A  # noqa: E402, N812
-from kcai_data_sampling_albumentation.specs import TRANSFORM_SPECS  # noqa: E402
+from kcai_data_sampling_albumentation.specs import TRANSFORM_SPECS, AlbuSpec, Param  # noqa: E402
 
 #: The eligibility filter: classes whose parameter surface or contract breaks
 #: the unary image-only, uint8, fixed-shape payload model.
@@ -109,6 +110,29 @@ print(os.environ.get("NO_ALBUMENTATIONS_UPDATE"))
     assert result.stdout.strip().splitlines()[-1] == "1"
 
 
+def _upstream_group_defaults(spec: AlbuSpec, parameters: Mapping[str, inspect.Parameter]) -> dict[str, object]:
+    """The upstream default of each grouped parameter: one key of an upstream mapping."""
+    return {
+        name: parameters[group].default[key] for group, members in spec.grouped.items() for key, name in members.items()
+    }
+
+
+def _check_default(label: str, param: Param, upstream: object) -> None:
+    """The spec row's default is the upstream one; an enum compares the value its name maps to."""
+    if param.kind == "enum":
+        assert param.choices is not None
+        assert param.choices[param.default] == upstream, (
+            f"{label} default {param.default!r} no longer maps to upstream {upstream!r}"
+        )
+    elif param.default is ...:
+        # Upstream marks a required parameter with ``inspect._empty``.
+        assert upstream is inspect.Parameter.empty, (
+            f"{label} is no longer required upstream (default {upstream!r}); give the spec row a default"
+        )
+    else:
+        assert upstream == param.default, f"{label} default drifted from {param.default!r}"
+
+
 def test_specs_match_the_pinned_upstream_signatures() -> None:
     """Every exposed parameter exists upstream with the same default.
 
@@ -118,31 +142,20 @@ def test_specs_match_the_pinned_upstream_signatures() -> None:
     the friendly name (``bilinear``), upstream stores the value it maps to
     (``1``) — so an upstream code change still breaks the row. Pinned-only
     kwargs must also exist, so a pinned shape knob cannot silently disappear
-    from the frozen upstream.
+    from the frozen upstream. A grouped parameter (one key of an upstream
+    mapping such as ``interpolation_pair``) compares with that key of the
+    upstream default mapping.
     """
     for type_name, spec in TRANSFORM_SPECS.items():
         upstream = getattr(A, spec.source)
         parameters = inspect.signature(upstream).parameters
+        grouped = _upstream_group_defaults(spec, parameters)
         for name, param in spec.params.items():
-            assert name in parameters, f"{type_name}: {spec.source} has no parameter {name!r}"
+            assert name in parameters or name in grouped, f"{type_name}: {spec.source} has no parameter {name!r}"
             if name == "p":
                 continue
-            if param.kind == "enum":
-                assert param.choices is not None
-                assert param.choices[param.default] == parameters[name].default, (
-                    f"{type_name}: {name} default {param.default!r} no longer maps to upstream "
-                    f"{parameters[name].default!r}"
-                )
-            elif param.default is ...:
-                # Upstream marks a required parameter with ``inspect._empty``.
-                assert parameters[name].default is inspect.Parameter.empty, (
-                    f"{type_name}: {name} is no longer required upstream "
-                    f"(default {parameters[name].default!r}); give the spec row a default"
-                )
-            else:
-                assert parameters[name].default == param.default, (
-                    f"{type_name}: {name} default drifted from {param.default!r}"
-                )
+            default = grouped[name] if name in grouped else parameters[name].default
+            _check_default(f"{type_name}: {name}", param, default)
         for name in spec.pinned:
             assert name in parameters, f"{type_name}: {spec.source} has no pinned parameter {name!r}"
 

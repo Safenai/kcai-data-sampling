@@ -16,30 +16,46 @@ handled by the job package.
 
 ## What it ships today
 
+Every method declares one **property**, recorded on each ledger row
+(`properties` column): `window_consistent` — does transforming a window give
+the same values as transforming the whole series and cutting the window out?
+In mathematical terms, the transformation commutes with windowing. Only then do
+adjacent or overlapping windows, transformed separately, stay continuous with
+each other.
+
 - `low_pass` — keep the frequencies at or below `cutoff`, zero the others (ideal
   FFT filter along time). Deterministic, not reversible. Global support: the
-  output at one step depends on the whole window.
+  output at one step depends on the whole window. Not window-consistent.
 - `add_sinusoid` — add `amplitude * sin(2π * frequency * t + phase)` to every
   channel, `t` counted from the window's first step. Deterministic, not
-  reversible. Pointwise support.
+  reversible. Pointwise support. Not window-consistent: the phase restarts at
+  each window. With `clock: series`, `t` counts on the series
+  clock instead (see below), and it is window-consistent.
 - `jitter` — add independent Gaussian noise of standard deviation `sigma`
   (signal units) to every step and channel. Stochastic: requires a `seed`;
   each window draws from its own generator, seeded by the seed, its parent id
   and the parameters, so its output never depends on the batch. Not
-  reversible. Pointwise support.
+  reversible. Pointwise support. Not window-consistent: two overlapping
+  windows draw different noise on the steps they share. With `clock: series`,
+  the noise is drawn by position on the series clock, per series (see below),
+  and it is window-consistent.
 - `drift` — add a linear ramp `slope * t` to every channel, `t` counted from
   the window's first step, so the first step is unchanged; `slope` is per step,
   in signal units, any sign. Deterministic, not reversible. Pointwise support.
+  Not window-consistent: the ramp restarts at each window. With
+  `clock: series`, `t` counts on the series clock instead (see below), and it
+  is window-consistent.
 - `level_shift` — add `offset` to every step and every channel: the whole
   window moves (a sensor or calibration bias). No position parameter: like
   every transformation here, it acts on the whole sample; a break at a given
   step will come from a `support` common to all transformations.
-  Deterministic, not reversible. Pointwise support.
+  Deterministic, not reversible. Pointwise support. Window-consistent.
 - Four **time-series noises**, correlated in time unlike `jitter`. Each is
   stochastic (requires a `seed`, one generator per window), not reversible,
   and takes a `mode`: `additive` (`x + n`, default, noise in signal units) or
   `multiplicative` (`x * (1 + n)`, noise as a relative change that scales with
-  the signal).
+  the signal). Each draws its noise per window, so none is
+  window-consistent, except `impulse_noise` with `clock: series`.
   - `colored_noise` — noise whose power spectrum falls as `1/f^exponent`
     (`exponent` 0 white, 1 pink, 2 brown), rescaled to standard deviation
     `sigma` over each window. Global support.
@@ -50,7 +66,9 @@ handled by the job package.
     unconditional deviation `sigma`, shock weight `alpha`, persistence `beta`,
     `alpha + beta < 1`. Causal support.
   - `impulse_noise` — isolated spikes ("salt and pepper"): each step is hit
-    with probability `rate` by `±amplitude`. Pointwise support.
+    with probability `rate` by `±amplitude`. Pointwise support. With
+    `clock: series`, the spikes are drawn by position on the series clock,
+    per series (see below), and it is window-consistent.
 - `TimeSeriesBatch` — a `Batch` specialization for windows: axes
   `(time, channel)`, no value range (a signal is unbounded, so outputs are
   neither clipped nor refused on range), and arrow-native source columns.
@@ -131,6 +149,124 @@ operations:
 
 Listed transformations are applied **independently** to the same source window,
 not chained.
+
+### Requiring window consistency
+
+When windows transformed separately must stay continuous with each other (to
+stitch them back into a series, or to feed consecutive windows to a
+forecaster), require it in the configuration:
+
+```yaml
+operations:
+  requires:
+    properties:
+      window_consistent: true
+  transformations:
+    - name: recalibration
+      type: level_shift
+      offset: 0.5
+```
+
+The configuration is refused at load if a transformation is not
+window-consistent: `level_shift` always is, `drift`, `add_sinusoid`,
+`jitter` and `impulse_noise` are with `clock: series`, and the others are not
+(see the list above). The
+refusal names each such transformation:
+
+```text
+The job configuration is refused:
+operations: transformations that do not meet operations.requires:
+  - ramp (drift): window_consistent is False, required True; to meet it, set clock: 'series'
+  - smoothing (low_pass): window_consistent is False, required True
+```
+
+When changing one parameter would meet the requirement, the line says which:
+here, `drift` on the series clock. No parameter makes `low_pass`
+window-consistent today, so its line has no suggestion.
+
+See the core package for how requirements are checked.
+
+#### Try it from the terminal
+
+Two shipped configs, on the ETT sample (`python scripts/fetch_ett_sample.py`
+first), run from the repository root. The first requires window consistency
+from transformations that cannot all give it:
+
+```bash
+kcai-data-sampling process -p examples/config/ett-continuity-refused.yaml
+```
+
+Nothing runs; the command exits with code 1 and says why:
+
+```text
+The job configuration is refused:
+operations: transformations that do not meet operations.requires:
+  - degradation (drift): window_consistent is False, required True; to meet it, set clock: 'series'
+  - probe_noise (jitter): window_consistent is False, required True; to meet it, set clock: 'series'
+  - smoothing (low_pass): window_consistent is False, required True
+```
+
+`recalibration` (`level_shift`) meets the requirement, so it is not listed.
+The second config applies the fix: `clock: series` on `drift` and `jitter`,
+and no `low_pass`:
+
+```bash
+kcai-data-sampling process -p examples/config/ett-continuity-accepted.yaml
+```
+
+It runs and writes one window per transformation and source window
+(`Wrote ledger with 4314 rows`: 3 transformations × 1,438 one-week windows),
+under `examples/outputs/ett-continuity-accepted/`. Every row of the ledger
+records `{"window_consistent": true}` in its `properties` column, and windows
+one day apart agree on their 144 shared hours: the continuity notebook
+(`examples/notebooks/timeseries-continuity.ipynb`) shows how to check it.
+
+The requirement itself is checked too. Each of these changes to
+`ett-continuity-accepted.yaml` is refused, with exit code 1:
+
+| Change | Message |
+|---|---|
+| `window_consistant: true` (a typo) | `unknown property 'window_consistant'; registered properties: ['window_consistent']` |
+| `window_consistent: "true"` (a string) | `property 'window_consistent': invalid required value 'true'` … `Input should be a valid boolean` |
+| a transformation of a package that does not declare the property, e.g. `{name: mirror, type: horizontal_flip}` | `mirror (horizontal_flip): does not declare 'window_consistent'` |
+
+Without `requires`, nothing is checked: `ett-continuity-refused.yaml` without
+its `requires` block runs, and the ledger records `{"window_consistent":
+false}` for `drift`, `jitter` and `low_pass`.
+
+### The series clock (`clock: series`)
+
+By default (`clock: window`), `drift` and `add_sinusoid` count `t` from each
+window's first step: a fault that starts with every sample. With
+`clock: series`, `t` is the step on the **series clock**,
+`t0_series + start_window + position in the window`, counted from the
+reference the `t0_column` gives (`t0_series` is 0 for every series when the
+loader has no `t0_column`: each series then starts at 0). Two windows that
+share steps then get the same values there, and series that record at the
+same time get the same drift or phase at the same moment.
+
+`jitter` and `impulse_noise` take the same parameter. By default each window
+draws its own noise. With `clock: series`, the noise of a step is read at its
+position on the series clock from a counter-based generator (numpy's
+`Philox`), keyed by the `seed`, the window's `series_id`, the channel and the
+parameters: two windows of one series get the same noise on the steps they
+share, while two series, or two channels, get independent noise, even at the
+same moment. The channel is its index in the series (the loader's
+`source_channels` column), so its noise is the same whichever other channels
+are selected.
+
+```yaml
+    - name: slow_drift
+      type: drift
+      slope: 0.0001
+      clock: series
+```
+
+On the series clock, the ramp grows over the whole recording, not over one
+window: pick the slope for the length of the series (17,000 hourly steps at
+`0.0001` add 1.7). The series clock needs each window's position (and, for the
+noises, its `series_id`), which the `timeseries_parquet` loader provides;
+`apply` on bare windows refuses `clock: series`.
 
 ## Demo on real data (ETT)
 

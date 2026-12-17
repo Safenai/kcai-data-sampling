@@ -29,7 +29,7 @@ pip install kcai-data-sampling
 ```
 
 That is the base install, and it is deliberately small: the core library plus the
-CLI. It resolves to two distributions and nothing more.
+CLI: two kcai packages and their few dependencies.
 
 **A consequence worth knowing:** because the CLI builds its command list from
 what is actually importable, a base install gives you a working `kcai-data-sampling`
@@ -38,13 +38,14 @@ the designed default. `version` reports the absent members rather than hiding
 them:
 
 ```
-kcai-data-sampling: 0.1.0
-core: 0.1.0
+kcai-data-sampling: 0.8.3
+core: 0.8.3
 job: None
 images: None
 fgsm: None
 lama: None
 albumentation: None
+timeseries: None
 ```
 
 Every member is listed whether or not it is installed, so this is also the
@@ -56,11 +57,12 @@ the matching command appears.
 
 | Extra | Adds | Notes |
 | --- | --- | --- |
-| `job` | the job package: the `process` command, the `parquet` dataloader, and the `images` and `parquet` output writers | the YAML pipeline; also where image-file handling and Pillow live |
+| `job` | the `process` command, the `parquet` and `timeseries_parquet` dataloaders, and the `images`, `npy` and `parquet` output writers | the YAML pipeline; also where image files are handled |
 | `images` | `horizontal_flip` and `crop_resize`, plus the image batch type | numpy only |
 | `fgsm` | the `fgsm` attack | numpy only, no torch |
 | `lama` | `inpaint` and the `lama_inpaint` tool model | pulls torch; the checkpoint is fetched on first use |
-| `albumentation` | the `albumentations`-backed image transforms | pinned `albumentations` from a git commit, headless OpenCV, no torch |
+| `albumentation` | 76 image transformations from Albumentations | `albumentations` 2.0.8, headless OpenCV, no torch |
+| `timeseries` | nine time-series transformations, such as `jitter`, `drift` and `low_pass` | numpy only; add `job` to read series and write windows |
 | `notebooks` | pandas, `python-pptx`, ipykernel and ultralytics — for reading and plotting results | installs **no** `fgsm` and **no** `lama`; still resolves torch, because ultralytics depends on it |
 | `all` | every row above | the recipe to use if you want the whole set |
 
@@ -107,7 +109,6 @@ dataloaders:
       path: /path/to/samples.parquet
       id_column: id
       load_batch_size: 10
-      decode: img_bytes
       sample_path:
         - column: path
           prefix: /path/to/images
@@ -125,6 +126,9 @@ operations:
 Each run writes a **ledger** — one metadata-only row per generated sample,
 recording its lineage and the algorithm's declaration — and the payloads beside
 it as content-addressed files.
+
+By default, the job stops on the first error and names the setting that skips it.
+See the `kcai-data-sampling-job` page for errors, speed and time series.
 
 ## Where to go next
 

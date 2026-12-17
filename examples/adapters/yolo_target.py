@@ -45,16 +45,17 @@ class YoloTarget:
 
     name = "yolo"
 
-    def __init__(self, weights: str | None = None, conf: float = 0.25) -> None:
+    def __init__(self, weights: str | None = None, conf: float = 0.25, device: str = "cpu") -> None:
         self.weights = weights
         self.conf = conf
+        self.device = device  # the job passes its compute.device here
         self._model = None
 
     def _model_lazy(self):
         if self._model is None:
             from ultralytics import YOLO  # lazy: only needed when grad() actually runs
 
-            self._model = YOLO(self.weights)
+            self._model = YOLO(self.weights).to(self.device)
         return self._model
 
     def grad(self, xs: np.ndarray) -> np.ndarray:
@@ -79,7 +80,7 @@ class YoloTarget:
         model = self._model_lazy()
 
         rgb = xs[..., :3].astype(np.float32)
-        batch = torch.from_numpy(rgb).permute(0, 3, 1, 2).contiguous()
+        batch = torch.from_numpy(rgb).to(self.device).permute(0, 3, 1, 2).contiguous()
         batch.requires_grad_(True)
         torch.set_grad_enabled(True)
 

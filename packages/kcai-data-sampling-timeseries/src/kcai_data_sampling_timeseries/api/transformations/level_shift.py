@@ -5,15 +5,15 @@ Wraps the level-shift math
 into the unary transformation contract.
 """
 
-from kcai_data_sampling_core.api.unary import UnaryTransformation
 import numpy as np
 from typing_extensions import override
 
+from kcai_data_sampling_timeseries.api.transformation import TimeSeriesTransformation
 from kcai_data_sampling_timeseries.configs import LevelShiftTransformationConfig
 from kcai_data_sampling_timeseries.transformations.level_shift import level_shift
 
 
-class LevelShift(UnaryTransformation):
+class LevelShift(TimeSeriesTransformation):
     """Shift every step and every channel of each window by ``offset``.
 
     Deterministic: the offset is a parameter, nothing is drawn. Not
@@ -24,6 +24,10 @@ class LevelShift(UnaryTransformation):
 
     #: The registered config schema this algorithm validates against.
     Config = LevelShiftTransformationConfig
+
+    #: Window-consistent: the same offset is added at every step, so a window
+    #: transformed alone equals the same window cut from the transformed series.
+    properties = {"window_consistent": True}
 
     @override
     def apply(

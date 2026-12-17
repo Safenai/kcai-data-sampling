@@ -7,23 +7,35 @@ transformation class that wraps it into the unary contract lives in
 
 import numpy as np
 
-from kcai_data_sampling_timeseries.transformations._checks import require_windows
+from kcai_data_sampling_timeseries.transformations._checks import clock_steps, require_windows
 
 
-def add_sinusoid(xs: np.ndarray, frequency: float, amplitude: float, phase: float = 0.0) -> np.ndarray:
+def add_sinusoid(
+    xs: np.ndarray,
+    frequency: float,
+    amplitude: float,
+    phase: float = 0.0,
+    origins: np.ndarray | None = None,
+) -> np.ndarray:
     """Add ``amplitude * sin(2π * frequency * t + phase)`` to every channel.
 
-    ``t`` counts the steps of each window from 0, so the phase is relative to
-    the window's first step: two overlapping windows get the sinusoid at
-    different phases on the steps they share. The support is **pointwise**: the
-    added value at a step depends on that step's position only.
+    ``t`` is the step on a clock: each window's first step is at
+    ``origins[i]``. Without ``origins``, every window starts at 0, so the phase
+    is relative to the window's first step and two overlapping windows get the
+    sinusoid at different phases on the steps they share. With the windows'
+    positions on a series clock, they get the same value on every step they
+    share. The support is **pointwise**: the added value at a step depends on
+    that step's position only.
 
     Args:
         xs: Batch of windows shaped ``(B, W, C)``, floating point.
         frequency: Frequency of the sinusoid, in cycles per step, in
             ``(0, 0.5]``.
         amplitude: Peak amplitude, in the units of the signal, ``>= 0``.
-        phase: Phase at the window's first step, in radians.
+        phase: Phase at step 0 of the clock, in radians: the window's first
+            step without ``origins``.
+        origins: Position of each window's first step on the clock, shape
+            ``(B,)``, or ``None`` for 0 (each window on its own clock).
 
     Returns:
         The batch with the sinusoid added, same shape and dtype.
@@ -32,6 +44,6 @@ def add_sinusoid(xs: np.ndarray, frequency: float, amplitude: float, phase: floa
         ValueError: If ``xs`` is not a floating-point ``(B, W, C)`` stack.
     """
     require_windows(xs, "add_sinusoid")
-    steps = np.arange(xs.shape[1])
+    steps = clock_steps(xs, origins)
     wave = amplitude * np.sin(2 * np.pi * frequency * steps + phase)
-    return (xs + wave[None, :, None]).astype(xs.dtype, copy=False)
+    return (xs + wave[:, :, None]).astype(xs.dtype, copy=False)

@@ -1,0 +1,45 @@
+# Requiring continuity between windows, accepted: ett-continuity-refused.yaml
+# fixed as the refusal suggests. `drift` and `jitter` count on the series clock
+# (`clock: series`), so overlapping windows agree on the steps they share;
+# `low_pass` has no such option and is removed. Every row of the ledger
+# records `{"window_consistent": true}` in its `properties` column.
+# Data: python scripts/fetch_ett_sample.py (ETTh1 + ETTh2, hourly, CC BY-ND 4.0:
+# never commit the generated windows).
+#   kcai-data-sampling process -p examples/config/ett-continuity-accepted.yaml
+dataloaders:
+  loaders:
+    - name: ett_ot
+      type: timeseries_parquet
+      path: examples/data/ett_sample/series.parquet
+      id_column: series_id
+      values_column: values
+      channels: [6]  # OT only
+      load_batch_size: 64
+      windows:
+        mode: consecutive
+        window: 168  # one week
+        stride: 24  # one day: consecutive windows share 144 hours
+
+operations:
+  requires:
+    properties:
+      window_consistent: true  # checked when the configuration is loaded
+  outputs:
+    path: examples/outputs/ett-continuity-accepted/{selection}/ledger.parquet
+    write_samples: true
+    samples_dir: examples/outputs/ett-continuity-accepted/{selection}/payloads
+    payload_format: npy
+    include: [series_id, start_window, end_window]
+  transformations:
+    - name: degradation  # on the series clock, the ramp spans the whole recording:
+      type: drift        # 0.0001 °C per hour adds about 1.7 °C over the 17,420 hours
+      slope: 0.0001
+      clock: series
+    - name: probe_noise  # on the series clock, the noise of a step is read by its position
+      type: jitter
+      sigma: 0.3
+      seed: 0
+      clock: series
+    - name: recalibration
+      type: level_shift
+      offset: 0.5

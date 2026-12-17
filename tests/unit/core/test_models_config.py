@@ -189,3 +189,18 @@ def test_job_config_columns_input_naming_the_sample_column_loads(monkeypatch, tm
     )
     validated = JobConfig.model_validate(config)
     assert validated.operations.transformations[0].columns.input == [IMG_COLUMN]
+
+
+@pytest.mark.parametrize(
+    ("names", "path", "match"),
+    [
+        (["a", "b", "a"], "{selection}.parquet", "its own name, repeated: a"),
+        (["a", "b"], "ledger.parquet", r"must contain '\{selection\}' with several dataloaders"),
+    ],
+    ids=["same name", "same ledger"],
+)
+def test_job_config_refuses_loaders_that_replace_each_other(names: list[str], path: str, match: str) -> None:
+    """Two loaders may share neither their name nor their ledger."""
+    loaders = [build_loader(parquet_path="missing.parquet", name=name) for name in names]
+    with pytest.raises(pydantic.ValidationError, match=match):
+        JobConfig.model_validate(build_config(loaders=loaders, output_path=path, samples_dir="s"))

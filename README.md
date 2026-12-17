@@ -36,7 +36,7 @@ Install individual packages based on your needs:
 
 - [Home](https://safenai.github.io/kcai-data-sampling/) — project overview
 - [Quick Start](docs/quickstart.md) — install, fetch sample data, run the procedural example, read its output.
-- Examples — two notebooks: the [image walkthrough](examples/notebooks/image-walkthrough.ipynb) (procedural, LaMa, FGSM on comma10k frames) and the [time-series walkthrough](examples/notebooks/timeseries-walkthrough.ipynb) (windows, transformations, forecasting and anomaly detection on ETT).
+- Examples — three notebooks: the [image walkthrough](examples/notebooks/image-walkthrough.ipynb) (procedural, LaMa, FGSM on comma10k frames), the [time-series walkthrough](examples/notebooks/timeseries-walkthrough.ipynb) (windows, transformations, forecasting and anomaly detection on ETT), and [continuity between time-series windows](examples/notebooks/timeseries-continuity.ipynb) (when windows transformed separately still agree: `window_consistent`, `clock: series`).
 - [Terminology](docs/terminology.md) — vocabulary used across code and configs (transformation, families, regimes, annotation states).
 - [Usages](docs/usages.md) — user scenarios (robustness testing, controlled context, composite) and benefits.
 - [Benchmark](docs/benchmark/albumentations.md) — albumentations through our package vs. direct.
@@ -134,8 +134,8 @@ kcai-data-sampling/
 
 ## Running the example notebooks
 
-`examples/notebooks/` holds two notebooks: `image-walkthrough.ipynb` and
-`timeseries-walkthrough.ipynb`.
+`examples/notebooks/` holds three notebooks: `image-walkthrough.ipynb`,
+`timeseries-walkthrough.ipynb` and `timeseries-continuity.ipynb`.
 
 ### Image walkthrough
 
@@ -185,15 +185,31 @@ forecaster and an anomaly detector on the generated test sets. From a clone,
 with the workspace set up (`uv sync`, see the [developer guide](docs/developer.md)):
 
 ```bash
-uv run python scripts/fetch_ett_sample.py
-uv run --with scikit-learn --with matplotlib --with ipykernel --with jupyterlab \
-    jupyter lab examples/notebooks/timeseries-walkthrough.ipynb
+python scripts/fetch_ett_sample.py
 ```
+Open `examples/notebooks/timeseries-walkthrough.ipynb` in Jupyter (JupyterLab or VS Code)
+and pick the interpreter of the environment you activated as the kernel.
 
 ETT is licensed CC BY-ND 4.0: the data is downloaded by the script, never
 shipped, and no modified data (CSV, parquet, payloads) is committed. The
 notebook is committed with its outputs, which are plots and summary tables
 only.
+
+### Time-series continuity
+
+The continuity notebook answers one question of the time-series package: do
+two windows of the same series, transformed separately, still agree where they
+meet? It defines window consistency, checks it on ETT, and shows what each
+transformation declares and how `clock: series` makes them agree. Same data as
+the walkthrough.
+
+Open `examples/notebooks/timeseries-continuity.ipynb` in Jupyter (JupyterLab or VS Code)
+and pick the interpreter of the environment you activated as the kernel.
+
+To require continuity from the terminal instead, two shipped configs show a
+configuration refused at load and the fix it suggests:
+[try it from the terminal](packages/kcai-data-sampling-timeseries/README.md#try-it-from-the-terminal)
+in the time-series package README.
 
 ## Companion tool
 

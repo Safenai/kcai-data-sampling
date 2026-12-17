@@ -107,6 +107,7 @@ def test_flip_declarations() -> None:
         "family": "procedural",
         "arity": "unary",
         "reversible": True,
+        "properties": {},
         "params": {},
         "seed": None,
         "tool_model": None,
