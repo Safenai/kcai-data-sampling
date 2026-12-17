@@ -18,7 +18,9 @@ config — :class:`ParquetImageLoaderConfig` — is the plugin's own registered
 schema, resolved against the generic loader keys at config load.
 """
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import logging
 from pathlib import Path
 from typing import Any, Literal
@@ -49,6 +51,7 @@ class ParquetImageLoaderConfig(DataLoaderConfig):
 
     Attributes:
         type: Pinned to ``parquet``.
+        load_batch_size: Images decoded and held in memory at once.
         decode: Image payload form; only ``img_bytes`` is implemented
             (``rgba`` input is postponed).
         image_shape: Optional ``[height, width, channels]`` for image tables
@@ -56,6 +59,7 @@ class ParquetImageLoaderConfig(DataLoaderConfig):
     """
 
     type: Literal["parquet"] = "parquet"
+    load_batch_size: int = Field(default=100, description="Number of images decoded and held in memory at once.")
     decode: Literal["img_bytes", "rgba"] | None = Field(
         default=None,
         description="Image payload form; only 'img_bytes' is implemented.",
@@ -126,6 +130,28 @@ def _resolve_pyarrow_type(type_name: str) -> Any:
     return mapping[type_name]
 
 
+def _in_order(call: Callable[[int], Any], count: int, threads: int) -> Generator[Any, None, None]:
+    """Give ``call(0)`` to ``call(count - 1)`` in order, several running at the same time.
+
+    Args:
+        call: The function to run on each position.
+        count: The number of positions.
+        threads: The most calls at the same time; 1 starts no thread.
+
+    Yields:
+        The results, in the order of the positions. Calls that have not
+        started are dropped when the caller closes the iterator.
+    """
+    if threads == 1:
+        yield from map(call, range(count))
+        return
+    pool = ThreadPoolExecutor(threads)
+    try:
+        yield from pool.map(call, range(count))
+    finally:
+        pool.shutdown(cancel_futures=True)
+
+
 class ParquetDataSelection(DataSelection):
     """A selection of image rows from a Parquet dataset.
 
@@ -148,7 +174,7 @@ class ParquetDataSelection(DataSelection):
         self,
         name: str,
         path: str,
-        load_batch_size: int = 10000,
+        load_batch_size: int = 100,
         threads: int = 4,
         filters_dict: dict[str, Any] | None = None,
         sample_path: list[dict[str, Any]] | None = None,
@@ -164,7 +190,8 @@ class ParquetDataSelection(DataSelection):
             name: Selection name.
             path: Path to the parquet file or dataset directory.
             load_batch_size: Rows stepped from the table per batch.
-            threads: Number of reader threads; the job sizes pyarrow's pool.
+            threads: Number of threads that read the Parquet files (the job
+                sizes pyarrow's pool) and decode the image files.
             filters_dict: Optional column → values filter mapping.
             sample_path: ``[{column, prefix}]``; the first entry names the
                 image column and its ``prefix`` for relative-path rows.
@@ -361,6 +388,7 @@ class ParquetDataSelection(DataSelection):
         rows: list[Any],
         id_values: list[Any],
         resolve: Callable[[int, Any], tuple[int, int, bytes]],
+        threads: int = 1,
     ) -> tuple[list[np.ndarray], list[str], list[int]]:
         """Decode raw payloads into arrays and row ids via ``resolve``.
 
@@ -374,23 +402,31 @@ class ParquetDataSelection(DataSelection):
             id_values: Per-row identifiers.
             resolve: Callable mapping ``(i, row)`` to the decoded height,
                 width and raw rgba bytes.
+            threads: Number of rows decoded at the same time.
 
         Returns:
             The decoded arrays, their row ids and their positions in the batch,
             in row order (failed rows dropped).
         """
+
+        def decode(i: int) -> np.ndarray | Exception:
+            try:
+                height, width, payload = resolve(i, rows[i])
+                return np.frombuffer(payload, dtype=np.uint8).reshape(height, width, 4)
+            except Exception as error:
+                return error
+
         images: list[np.ndarray] = []
         ids: list[str] = []
         kept: list[int] = []
-        for i, row in enumerate(rows):
-            try:
-                height, width, payload = resolve(i, row)
-                images.append(np.frombuffer(payload, dtype=np.uint8).reshape(height, width, 4))
-            except Exception as error:
-                self._fail_row(error)
-                continue
-            kept.append(i)
-            ids.append(str(id_values[i]))
+        with closing(_in_order(decode, len(rows), threads)) as decoded:
+            for i, image in enumerate(decoded):
+                if isinstance(image, Exception):
+                    self._fail_row(image)
+                    continue
+                images.append(image)
+                kept.append(i)
+                ids.append(str(id_values[i]))
         return images, ids, kept
 
     def _decode_bytes(
@@ -470,7 +506,7 @@ class ParquetDataSelection(DataSelection):
             height, width, rgba = decode_image(path)
             return height, width, rgba
 
-        return self._decode_rows(img_values, id_values, resolve)
+        return self._decode_rows(img_values, id_values, resolve, self.threads)
 
     def _decode_batch(self, batch: pa.RecordBatch, row_numbers: list[int]) -> Batch:
         """Decode one chunk into a generic :class:`Batch` (batch = row).
@@ -592,7 +628,8 @@ class ParquetDataLoader(DataLoader):
             config: The plugin's resolved loader configuration; ``decode``
                 must be ``"img_bytes"``.
             errors: The action per error key; a missing key is ``fail_fast``.
-            threads: Number of reader threads; the job sizes pyarrow's pool.
+            threads: Number of threads that read the Parquet files (the job
+                sizes pyarrow's pool) and decode the image files.
 
         Raises:
             ValueError: If ``decode`` is not ``"img_bytes"``.

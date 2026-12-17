@@ -58,6 +58,9 @@ transformation at once. It defaults to 1 and cannot exceed `load_batch_size`.
 - **Speed.** Time-series transformations usually run faster on a batch. Image
   transformations gain little. For a model, measure it: a batch can be slower
   than single samples on a CPU.
+- **Loaded samples.** `load_batch_size` is set per loader: 100 images by default, or
+  10000 windows of time series. The images of a load batch are held in memory
+  together: 100 images of 1208×1928 take about 0.9 GB.
 - **Memory.** The outputs of a batch are held together, so memory grows with
   `transform_batch_size` × the number of transformations (each swept value
   counts as one) × the size of a sample, plus what a model needs for the batch.
@@ -95,8 +98,9 @@ configuration can therefore give different pixels on two machines: set `cpu` or
 
 ### Reading threads
 
-`compute.threads` is the number of threads that read the Parquet files, 4 by
-default; 1 reads with a single thread. It changes neither the rows nor their
+`compute.threads` is the number of threads that read the Parquet files and decode the
+image files, 4 by default; 1 reads with a single thread. With 4, a 1208×1928 image
+takes 9 ms instead of 18 (JPEG), or 27 ms instead of 77 (PNG). It changes neither the rows nor their
 order. It does not limit the threads of torch or numpy, nor those that write the
 files (see `write_threads` below).
 
