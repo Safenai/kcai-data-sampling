@@ -14,6 +14,7 @@ stage between the source sample and the output.
 """
 
 from fractions import Fraction
+from itertools import chain
 import json
 import logging
 from typing import Any, cast
@@ -229,11 +230,12 @@ class SamplingJob:
     def _process_batch(self, selection: SourceSelection, batch: Batch) -> int:
         """Run every transformation independently over one decoded batch.
 
-        The batch is cut into groups of ``transform_batch_size`` samples, and
-        each transformation (one instance per swept value, in config order)
-        runs on a whole group. The outputs are emitted **sample by sample**,
-        then in config order, so the row order does not depend on the group
-        size. A group's outputs are held in memory together.
+        The batch is cut into groups of at most ``transform_batch_size``
+        samples of one shape, and each transformation (one instance per swept
+        value, in config order) runs on a whole group. The ledger rows are in
+        the order of the samples, then in config order: they depend neither on
+        the group size nor on how the shapes are mixed. A group's outputs are
+        held in memory together.
 
         Args:
             selection: The source selection the batch came from.
@@ -244,11 +246,11 @@ class SamplingJob:
         """
         self._stop_above_failure_rate(selection)
         runner = TransformationRunner(batch)
-        pending: list[dict[str, Any]] = []
+        rows: list[list[dict[str, Any]]] = [[] for _ in range(len(batch))]
         passed = self._passed_rows(batch)
 
-        for start in range(0, len(batch), self.transform_batch_size):
-            group = batch.slice(start, self.transform_batch_size)
+        for positions in batch.groups(self.transform_batch_size):
+            group = batch.take(positions)
             failed: set[int] = set()
             outputs = [
                 self._outputs_or_skip(runner, transformation, group, failed) for transformation in self.transformations
@@ -256,11 +258,14 @@ class SamplingJob:
             self._nb_transformed += len(group)
             self._nb_transform_failures += len(failed)
             self._stop_above_failure_rate(selection)
-            for i in range(len(group)):
-                for per_sample in outputs:
-                    for output in per_sample[i]:
-                        pending.append(self._emit(selection, output, passed[start + i]))
+            for i, position in enumerate(positions):
+                rows[position] = [
+                    self._emit(selection, output, passed[position])
+                    for per_sample in outputs
+                    for output in per_sample[i]
+                ]
 
+        pending = list(chain.from_iterable(rows))
         if self.ledger_writer is not None and pending:
             self.ledger_writer.add_rows(selection.name, pending)
         return len(pending)

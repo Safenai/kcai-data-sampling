@@ -71,6 +71,12 @@ transformation at once. It defaults to 1 and cannot exceed `load_batch_size`.
   threads. A model must be in evaluation mode: in training mode, batch
   normalization mixes the samples of a batch.
 
+Images may have different sizes: none is resized or padded. With a batch size above
+1, each batch holds images of one size, taken among the `load_batch_size` images
+loaded together. Few sizes give nearly full batches; many sizes give small ones.
+The ledger keeps the order of the images. A position in pixels, such as the `top` and
+`left` of a crop, may leave a small image: the transformation then fails on that image.
+
 Measured on one NVIDIA A40, a batch of 4 against 1, with LaMa (`inpaint`) and
 YOLOv8n (`fgsm`). The speed is that of the whole model step, with the work done on
 the CPU around the model:

@@ -5,7 +5,8 @@ exactly one processable image column (``sample_path.column``), holding one of
 three forms: an **absolute path**, a **relative path** (+``sample_path.prefix``),
 or **raw image bytes**. The loader normalizes each ``load_batch_size`` chunk to
 a decoded batch = row: the non-image source columns stay a pyarrow table and
-the image column becomes one numpy ``(B, H, W, 4)`` uint8 stack — zero-copy
+the image column becomes one numpy ``(B, H, W, 4)`` uint8 stack, or an array of
+``(H, W, 4)`` images when their sizes differ — zero-copy
 ``np.frombuffer`` for bytes columns, Pillow decode for path columns (the codec
 from ``-job/utils/images.py``). Filters, casts and path-prefix handling port
 from dqm-ml, with the batch-size rename carried over and the ``split`` branch
@@ -26,7 +27,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from kcai_data_sampling_core.api.dataloaders import DataLoader, DataSelection
-from kcai_data_sampling_core.api.selection import Batch
+from kcai_data_sampling_core.api.selection import Batch, stack_samples
 from kcai_data_sampling_core.models.dataloaders import DataLoaderConfig
 from kcai_data_sampling_core.models.global_ import ErrorsConfig
 import numpy as np
@@ -560,7 +561,7 @@ class ParquetDataSelection(DataSelection):
             dataset=self.dataset,
             ids=ids,
             columns=columns,
-            data=np.stack(images) if images else np.zeros((0, 0, 0, 0), dtype=np.uint8),
+            data=stack_samples(images) if images else np.zeros((0, 0, 0, 0), dtype=np.uint8),
             sample_axes=self.sample_axes,
             value_range=self.value_range,
         )
