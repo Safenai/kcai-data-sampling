@@ -15,11 +15,14 @@ expanded value in the swept field and an auto-suffixed ``name``; the derived
 """
 
 import itertools
+import logging
 import typing
 from typing import Any, Literal, Protocol, Self, TypeVar
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+logger = logging.getLogger(__name__)
 
 
 class _Expandable(Protocol):
@@ -249,6 +252,35 @@ def _resolve_annotation(model: Any, name: str) -> Any:
     return model.__class__.model_fields[name].annotation
 
 
+def _swept_values(model: Any, name: str, sweep: SweepConfig, seed: int | None) -> list[Any]:
+    """Expand one swept parameter to the distinct values it takes.
+
+    Casting to an integer, or ``round``, can make neighbours equal; each
+    value runs once.
+
+    Args:
+        model: The validated transformation config.
+        name: The swept parameter.
+        sweep: Its sweep.
+        seed: Global ``compute.seed``.
+
+    Returns:
+        The values in the parameter's type, in sweep order.
+    """
+    values = [_coerce_to_field(value, _resolve_annotation(model, name)) for value in sweep.values(seed)]
+    distinct = list(dict.fromkeys(values))
+    if len(distinct) < len(values):
+        logger.warning(
+            "%s: the sweep of %s gives %s distinct values instead of %s: %s",
+            model.name or model.__class__.__name__,
+            name,
+            len(distinct),
+            len(values),
+            distinct,
+        )
+    return distinct
+
+
 def expand_sweeps(model: TModel, seed: int | None = None) -> list[TModel]:
     """Expand a validated model's ``SweepConfig`` fields into concrete values.
 
@@ -267,13 +299,10 @@ def expand_sweeps(model: TModel, seed: int | None = None) -> list[TModel]:
     if not swept:
         return [model]
 
-    options = {name: sweep.values(seed) for name, sweep in swept.items()}
+    options = {name: _swept_values(model, name, sweep, seed) for name, sweep in swept.items()}
     variants: list[TModel] = []
     for combo in itertools.product(*(options[name] for name in options)):
-        updates = {
-            name: _coerce_to_field(value, _resolve_annotation(model, name))
-            for name, value in zip(options, combo, strict=True)
-        }
+        updates = dict(zip(options, combo, strict=True))
         updates["name"] = f"{model.name}__" + "_".join(f"{updates[name]}" for name in options)
         variants.append(typing.cast(TModel, model.model_copy(update=updates)))
     return variants

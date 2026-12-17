@@ -44,7 +44,9 @@ sigma: {values: [0.001, 0.01, 0.1]}                     # as listed, in that ord
 
 The values are kept as computed, to 12 significant digits, which drops the
 float noise of the arithmetic (`0.30000000000000004` becomes `0.3`) without
-collapsing small values. `round: n` rounds them to `n` decimals instead. A
+collapsing small values. `round: n` rounds them to `n` decimals instead. Values
+that become equal, after `round` or because the parameter takes integers only, run
+once, with a warning. A
 parameter's bounds are checked on the whole sweep: its range, or every listed
 value.
 

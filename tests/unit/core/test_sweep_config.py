@@ -144,3 +144,19 @@ def test_coerce_to_field_drops_decimals_for_integer_fields_only(annotation, valu
     """A field that also takes floats keeps the decimals of a swept value."""
     coerced = _coerce_to_field(value, annotation)
     assert (type(coerced), coerced) == (type(expected), expected)
+
+
+@pytest.mark.parametrize(
+    ("swept", "expected"),
+    [
+        ({"top": {"range": [0, 2], "samples": 6}}, [0, 1, 2]),
+        ({"fraction": {"range": [0.5, 0.52], "samples": 5, "round": 2}}, [0.5, 0.51, 0.52]),
+    ],
+    ids=["integers", "round"],
+)
+def test_a_swept_value_runs_once(swept: dict, expected: list, caplog) -> None:
+    """Values that become equal give one transformation, and a warning says how many are left."""
+    config = CropResizeTransformationConfig(name="crop", type="crop_resize", **{"fraction": 0.5, **swept})
+    (name,) = swept
+    assert [getattr(variant, name) for variant in expand_sweeps(config)] == expected
+    assert f"crop: the sweep of {name} gives 3 distinct values" in caplog.text
