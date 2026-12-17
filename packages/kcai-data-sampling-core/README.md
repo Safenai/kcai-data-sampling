@@ -37,7 +37,7 @@ values are resolved once, when the config is expanded. Exactly one of
 
 ```yaml
 fraction: {range: [0.3, 0.5], samples: 3}               # linspace, ends included: 0.3, 0.4, 0.5
-fraction: {range: [0.3, 0.5], samples: 3, mode: random} # 3 uniform draws from compute.seed
+fraction: {range: [0.3, 0.5], samples: 3, mode: random} # 3 uniform draws from compute.seed and the parameter's name
 fraction: {range: [0.3, 0.5], step: 0.1}                # 0.3, 0.4, 0.5: up to the bound, a partial step dropped
 sigma: {values: [0.001, 0.01, 0.1]}                     # as listed, in that order (no range)
 ```

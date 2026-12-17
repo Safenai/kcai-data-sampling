@@ -160,3 +160,15 @@ def test_a_swept_value_runs_once(swept: dict, expected: list, caplog) -> None:
     (name,) = swept
     assert [getattr(variant, name) for variant in expand_sweeps(config)] == expected
     assert f"crop: the sweep of {name} gives 3 distinct values" in caplog.text
+
+
+def test_random_sweeps_of_two_parameters_are_independent() -> None:
+    """Each parameter has its own draws, which another sweep does not move."""
+    sweep = {"range": [0, 1000], "samples": 4, "mode": "random"}
+
+    def drawn(name: str, **swept: dict) -> set[int]:
+        config = CropResizeTransformationConfig(type="crop_resize", fraction=0.5, **swept)
+        return {getattr(variant, name) for variant in expand_sweeps(config, seed=0)}
+
+    assert drawn("top", top=sweep, left=sweep).isdisjoint(drawn("left", top=sweep, left=sweep))
+    assert drawn("top", top=sweep, left=sweep) == drawn("top", top=sweep)

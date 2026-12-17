@@ -14,6 +14,7 @@ expanded value in the swept field and an auto-suffixed ``name``; the derived
 ``id`` stays deterministic — it hashes resolved ``params``.
 """
 
+import hashlib
 import itertools
 import logging
 import typing
@@ -252,6 +253,22 @@ def _resolve_annotation(model: Any, name: str) -> Any:
     return model.__class__.model_fields[name].annotation
 
 
+def _parameter_seed(seed: int, name: str) -> int:
+    """The seed of one parameter's ``random`` draws.
+
+    With one seed for all, two parameters swept over the same range would get
+    the same draws.
+
+    Args:
+        seed: Global ``compute.seed``.
+        name: The swept parameter.
+
+    Returns:
+        A seed that depends on both, and on nothing else.
+    """
+    return int.from_bytes(hashlib.sha1(f"{seed}::{name}".encode()).digest()[:8], "big")
+
+
 def _swept_values(model: Any, name: str, sweep: SweepConfig, seed: int | None) -> list[Any]:
     """Expand one swept parameter to the distinct values it takes.
 
@@ -267,7 +284,8 @@ def _swept_values(model: Any, name: str, sweep: SweepConfig, seed: int | None) -
     Returns:
         The values in the parameter's type, in sweep order.
     """
-    values = [_coerce_to_field(value, _resolve_annotation(model, name)) for value in sweep.values(seed)]
+    own_seed = None if seed is None else _parameter_seed(seed, name)
+    values = [_coerce_to_field(value, _resolve_annotation(model, name)) for value in sweep.values(own_seed)]
     distinct = list(dict.fromkeys(values))
     if len(distinct) < len(values):
         logger.warning(
@@ -286,7 +304,8 @@ def expand_sweeps(model: TModel, seed: int | None = None) -> list[TModel]:
 
     Args:
         model: The validated transformation config.
-        seed: Global ``compute.seed``, handed to the ``random`` draws.
+        seed: Global ``compute.seed``; each parameter derives the seed of its
+            ``random`` draws from it.
 
     Returns:
         The model itself when it holds no sweep, else the concrete models of
