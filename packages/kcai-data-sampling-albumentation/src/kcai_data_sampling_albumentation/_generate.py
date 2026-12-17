@@ -180,10 +180,11 @@ def _field_block(name: str, param: Param) -> str:
     # ``...`` (Ellipsis) marks an upstream-required parameter (``random_crop``'s
     # ``height``/``width``): the schema leaves it required, so omit ``default=``.
     default_line = "" if param.default is ... else f"        default={_default_literal(param.default, param.kind)},\n"
+    sweep = "; a SweepConfig expands it" if "SweepConfig" in annotation else "; cannot be swept"
     return (
         f"    {name}: {annotation} = Field(\n"
         f"{default_line}"
-        f'        description="{name} ({param.kind}); a SweepConfig expands it.",\n'
+        f'        description="{name} ({param.kind}){sweep}.",\n'
         f"    )\n"
     )
 

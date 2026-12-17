@@ -34,15 +34,15 @@ class RotateTransformationConfig(AlbumentationsConfig):
     )
     interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos"] = Field(
         default="bilinear",
-        description="interpolation (enum); a SweepConfig expands it.",
+        description="interpolation (enum); cannot be swept.",
     )
     border_mode: Literal["constant", "replicate", "reflect", "wrap", "reflect_101"] = Field(
         default="constant",
-        description="border_mode (enum); a SweepConfig expands it.",
+        description="border_mode (enum); cannot be swept.",
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -79,15 +79,15 @@ class ShiftScaleRotateTransformationConfig(AlbumentationsConfig):
     )
     interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos"] = Field(
         default="bilinear",
-        description="interpolation (enum); a SweepConfig expands it.",
+        description="interpolation (enum); cannot be swept.",
     )
     border_mode: Literal["constant", "replicate", "reflect", "wrap", "reflect_101"] = Field(
         default="constant",
-        description="border_mode (enum); a SweepConfig expands it.",
+        description="border_mode (enum); cannot be swept.",
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -116,15 +116,15 @@ class ElasticTransformTransformationConfig(AlbumentationsConfig):
     )
     interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos"] = Field(
         default="bilinear",
-        description="interpolation (enum); a SweepConfig expands it.",
+        description="interpolation (enum); cannot be swept.",
     )
     border_mode: Literal["constant", "replicate", "reflect", "wrap", "reflect_101"] = Field(
         default="constant",
-        description="border_mode (enum); a SweepConfig expands it.",
+        description="border_mode (enum); cannot be swept.",
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -163,7 +163,7 @@ class MotionBlurTransformationConfig(AlbumentationsConfig):
     )
     allow_shifted: bool = Field(
         default=True,
-        description="allow_shifted (bool); a SweepConfig expands it.",
+        description="allow_shifted (bool); cannot be swept.",
     )
     angle_range: list[float] | float | SweepConfig = Field(
         default=[0.0, 360.0],
@@ -230,7 +230,7 @@ class GaussNoiseTransformationConfig(AlbumentationsConfig):
     )
     per_channel: bool = Field(
         default=True,
-        description="per_channel (bool); a SweepConfig expands it.",
+        description="per_channel (bool); cannot be swept.",
     )
     noise_scale_factor: float | int | SweepConfig = Field(
         default=1,
@@ -368,11 +368,11 @@ class EqualizeTransformationConfig(AlbumentationsConfig):
     type: Literal["equalize"] = "equalize"
     mode: Literal["cv", "pil"] = Field(
         default="cv",
-        description="mode (enum); a SweepConfig expands it.",
+        description="mode (enum); cannot be swept.",
     )
     by_channels: bool = Field(
         default=True,
-        description="by_channels (bool); a SweepConfig expands it.",
+        description="by_channels (bool); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -400,7 +400,7 @@ class CoarseDropoutTransformationConfig(AlbumentationsConfig):
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -427,7 +427,7 @@ class ErasingTransformationConfig(AlbumentationsConfig):
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -445,7 +445,7 @@ class ImageCompressionTransformationConfig(AlbumentationsConfig):
     type: Literal["image_compression"] = "image_compression"
     compression_type: Literal["jpeg", "webp"] = Field(
         default="jpeg",
-        description="compression_type (enum); a SweepConfig expands it.",
+        description="compression_type (enum); cannot be swept.",
     )
     quality_range: list[int] | int | SweepConfig = Field(
         default=[99, 100],
@@ -470,11 +470,11 @@ class DownscaleTransformationConfig(AlbumentationsConfig):
     )
     downscale_interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos", "nearest_exact"] = Field(
         default="nearest",
-        description="downscale_interpolation (enum); a SweepConfig expands it.",
+        description="downscale_interpolation (enum); cannot be swept.",
     )
     upscale_interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos", "nearest_exact"] = Field(
         default="nearest",
-        description="upscale_interpolation (enum); a SweepConfig expands it.",
+        description="upscale_interpolation (enum); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -497,11 +497,11 @@ class RandomCropTransformationConfig(AlbumentationsConfig):
     )
     border_mode: Literal["constant", "replicate", "reflect", "wrap", "reflect_101"] = Field(
         default="constant",
-        description="border_mode (enum); a SweepConfig expands it.",
+        description="border_mode (enum); cannot be swept.",
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -535,15 +535,15 @@ class PadIfNeededTransformationConfig(AlbumentationsConfig):
     )
     position: Literal["center", "top_left", "top_right", "bottom_left", "bottom_right", "random"] = Field(
         default="center",
-        description="position (enum); a SweepConfig expands it.",
+        description="position (enum); cannot be swept.",
     )
     border_mode: Literal["constant", "replicate", "reflect", "wrap", "reflect_101"] = Field(
         default="constant",
-        description="border_mode (enum); a SweepConfig expands it.",
+        description="border_mode (enum); cannot be swept.",
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -588,7 +588,7 @@ class RandomBrightnessContrastTransformationConfig(AlbumentationsConfig):
     )
     ensure_safe_range: bool = Field(
         default=False,
-        description="ensure_safe_range (bool); a SweepConfig expands it.",
+        description="ensure_safe_range (bool); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -634,15 +634,15 @@ class SafeRotateTransformationConfig(AlbumentationsConfig):
     )
     interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos"] = Field(
         default="bilinear",
-        description="interpolation (enum); a SweepConfig expands it.",
+        description="interpolation (enum); cannot be swept.",
     )
     border_mode: Literal["constant", "replicate", "reflect", "wrap", "reflect_101"] = Field(
         default="constant",
-        description="border_mode (enum); a SweepConfig expands it.",
+        description="border_mode (enum); cannot be swept.",
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -679,15 +679,15 @@ class AffineTransformationConfig(AlbumentationsConfig):
     )
     interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos"] = Field(
         default="bilinear",
-        description="interpolation (enum); a SweepConfig expands it.",
+        description="interpolation (enum); cannot be swept.",
     )
     border_mode: Literal["constant", "replicate", "reflect", "wrap", "reflect_101"] = Field(
         default="constant",
-        description="border_mode (enum); a SweepConfig expands it.",
+        description="border_mode (enum); cannot be swept.",
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -712,15 +712,15 @@ class PerspectiveTransformationConfig(AlbumentationsConfig):
     )
     interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos"] = Field(
         default="bilinear",
-        description="interpolation (enum); a SweepConfig expands it.",
+        description="interpolation (enum); cannot be swept.",
     )
     border_mode: Literal["constant", "replicate", "reflect", "wrap", "reflect_101"] = Field(
         default="constant",
-        description="border_mode (enum); a SweepConfig expands it.",
+        description="border_mode (enum); cannot be swept.",
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -745,15 +745,15 @@ class GridDistortionTransformationConfig(AlbumentationsConfig):
     )
     interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos"] = Field(
         default="bilinear",
-        description="interpolation (enum); a SweepConfig expands it.",
+        description="interpolation (enum); cannot be swept.",
     )
     border_mode: Literal["constant", "replicate", "reflect", "wrap", "reflect_101"] = Field(
         default="constant",
-        description="border_mode (enum); a SweepConfig expands it.",
+        description="border_mode (enum); cannot be swept.",
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -775,15 +775,15 @@ class OpticalDistortionTransformationConfig(AlbumentationsConfig):
     )
     interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos"] = Field(
         default="bilinear",
-        description="interpolation (enum); a SweepConfig expands it.",
+        description="interpolation (enum); cannot be swept.",
     )
     border_mode: Literal["constant", "replicate", "reflect", "wrap", "reflect_101"] = Field(
         default="constant",
-        description="border_mode (enum); a SweepConfig expands it.",
+        description="border_mode (enum); cannot be swept.",
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -812,15 +812,15 @@ class PiecewiseAffineTransformationConfig(AlbumentationsConfig):
     )
     interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos"] = Field(
         default="bilinear",
-        description="interpolation (enum); a SweepConfig expands it.",
+        description="interpolation (enum); cannot be swept.",
     )
     border_mode: Literal["constant", "replicate", "reflect", "wrap", "reflect_101"] = Field(
         default="constant",
-        description="border_mode (enum); a SweepConfig expands it.",
+        description="border_mode (enum); cannot be swept.",
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -847,15 +847,15 @@ class ThinPlateSplineTransformationConfig(AlbumentationsConfig):
     )
     interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos"] = Field(
         default="bilinear",
-        description="interpolation (enum); a SweepConfig expands it.",
+        description="interpolation (enum); cannot be swept.",
     )
     border_mode: Literal["constant", "replicate", "reflect", "wrap", "reflect_101"] = Field(
         default="constant",
-        description="border_mode (enum); a SweepConfig expands it.",
+        description="border_mode (enum); cannot be swept.",
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -879,7 +879,7 @@ class GridElasticDeformTransformationConfig(AlbumentationsConfig):
     )
     interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos"] = Field(
         default="bilinear",
-        description="interpolation (enum); a SweepConfig expands it.",
+        description="interpolation (enum); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -1034,7 +1034,7 @@ class AdditiveNoiseTransformationConfig(AlbumentationsConfig):
     type: Literal["additive_noise"] = "additive_noise"
     noise_type: Literal["uniform", "gaussian"] = Field(
         default="uniform",
-        description="noise_type (enum); a SweepConfig expands it.",
+        description="noise_type (enum); cannot be swept.",
     )
     approximation: float | int | SweepConfig = Field(
         default=1.0,
@@ -1059,11 +1059,11 @@ class MultiplicativeNoiseTransformationConfig(AlbumentationsConfig):
     )
     per_channel: bool = Field(
         default=False,
-        description="per_channel (bool); a SweepConfig expands it.",
+        description="per_channel (bool); cannot be swept.",
     )
     elementwise: bool = Field(
         default=False,
-        description="elementwise (bool); a SweepConfig expands it.",
+        description="elementwise (bool); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -1123,7 +1123,7 @@ class AutoContrastTransformationConfig(AlbumentationsConfig):
     )
     method: Literal["cdf", "pixel"] = Field(
         default="cdf",
-        description="method (enum); a SweepConfig expands it.",
+        description="method (enum); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -1239,7 +1239,7 @@ class RandomToneCurveTransformationConfig(AlbumentationsConfig):
     )
     per_channel: bool = Field(
         default=False,
-        description="per_channel (bool); a SweepConfig expands it.",
+        description="per_channel (bool); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -1256,11 +1256,11 @@ class PlanckianJitterTransformationConfig(AlbumentationsConfig):
     type: Literal["planckian_jitter"] = "planckian_jitter"
     mode: Literal["blackbody", "cied"] = Field(
         default="blackbody",
-        description="mode (enum); a SweepConfig expands it.",
+        description="mode (enum); cannot be swept.",
     )
     sampling_method: Literal["uniform", "gaussian"] = Field(
         default="uniform",
-        description="sampling_method (enum); a SweepConfig expands it.",
+        description="sampling_method (enum); cannot be swept.",
     )
     temperature_limit: list[int] | int | SweepConfig | None = Field(
         default=None,
@@ -1281,7 +1281,7 @@ class IlluminationTransformationConfig(AlbumentationsConfig):
     type: Literal["illumination"] = "illumination"
     mode: Literal["linear", "corner", "gaussian"] = Field(
         default="linear",
-        description="mode (enum); a SweepConfig expands it.",
+        description="mode (enum); cannot be swept.",
     )
     intensity_range: list[float] | float | SweepConfig = Field(
         default=[0.01, 0.2],
@@ -1289,7 +1289,7 @@ class IlluminationTransformationConfig(AlbumentationsConfig):
     )
     effect_type: Literal["both", "brighten", "darken"] = Field(
         default="both",
-        description="effect_type (enum); a SweepConfig expands it.",
+        description="effect_type (enum); cannot be swept.",
     )
     angle_range: list[float] | float | SweepConfig = Field(
         default=[0.0, 360.0],
@@ -1379,7 +1379,7 @@ class MorphologicalTransformationConfig(AlbumentationsConfig):
     )
     operation: Literal["dilation", "erosion"] = Field(
         default="dilation",
-        description="operation (enum); a SweepConfig expands it.",
+        description="operation (enum); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -1412,7 +1412,7 @@ class ChannelDropoutTransformationConfig(AlbumentationsConfig):
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -1437,11 +1437,11 @@ class ChromaticAberrationTransformationConfig(AlbumentationsConfig):
     )
     mode: Literal["green_purple", "red_blue", "random"] = Field(
         default="green_purple",
-        description="mode (enum); a SweepConfig expands it.",
+        description="mode (enum); cannot be swept.",
     )
     interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos"] = Field(
         default="bilinear",
-        description="interpolation (enum); a SweepConfig expands it.",
+        description="interpolation (enum); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -1471,11 +1471,11 @@ class GridDropoutTransformationConfig(AlbumentationsConfig):
     )
     random_offset: bool = Field(
         default=True,
-        description="random_offset (bool); a SweepConfig expands it.",
+        description="random_offset (bool); cannot be swept.",
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -1498,7 +1498,7 @@ class PixelDropoutTransformationConfig(AlbumentationsConfig):
     )
     per_channel: bool = Field(
         default=False,
-        description="per_channel (bool); a SweepConfig expands it.",
+        description="per_channel (bool); cannot be swept.",
     )
     drop_value: float | int | SweepConfig = Field(
         default=0,
@@ -1536,7 +1536,7 @@ class XyMaskingTransformationConfig(AlbumentationsConfig):
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -1632,7 +1632,7 @@ class RandomRainTransformationConfig(AlbumentationsConfig):
     )
     rain_type: Literal["default", "drizzle", "heavy", "torrential"] = Field(
         default="default",
-        description="rain_type (enum); a SweepConfig expands it.",
+        description="rain_type (enum); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -1688,7 +1688,7 @@ class RandomSnowTransformationConfig(AlbumentationsConfig):
     )
     method: Literal["bleach", "texture"] = Field(
         default="bleach",
-        description="method (enum); a SweepConfig expands it.",
+        description="method (enum); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -1718,7 +1718,7 @@ class RandomSunFlareTransformationConfig(AlbumentationsConfig):
     )
     method: Literal["overlay", "physics_based"] = Field(
         default="overlay",
-        description="method (enum); a SweepConfig expands it.",
+        description="method (enum); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -1757,7 +1757,7 @@ class SpatterTransformationConfig(AlbumentationsConfig):
     )
     mode: Literal["rain", "mud"] = Field(
         default="rain",
-        description="mode (enum); a SweepConfig expands it.",
+        description="mode (enum); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -1784,15 +1784,15 @@ class CenterCropTransformationConfig(AlbumentationsConfig):
     )
     pad_if_needed: bool = Field(
         default=False,
-        description="pad_if_needed (bool); a SweepConfig expands it.",
+        description="pad_if_needed (bool); cannot be swept.",
     )
     border_mode: Literal["constant", "replicate", "reflect", "wrap", "reflect_101"] = Field(
         default="constant",
-        description="border_mode (enum); a SweepConfig expands it.",
+        description="border_mode (enum); cannot be swept.",
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -1826,15 +1826,15 @@ class CropTransformationConfig(AlbumentationsConfig):
     )
     pad_if_needed: bool = Field(
         default=False,
-        description="pad_if_needed (bool); a SweepConfig expands it.",
+        description="pad_if_needed (bool); cannot be swept.",
     )
     border_mode: Literal["constant", "replicate", "reflect", "wrap", "reflect_101"] = Field(
         default="constant",
-        description="border_mode (enum); a SweepConfig expands it.",
+        description="border_mode (enum); cannot be swept.",
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -1890,11 +1890,11 @@ class RandomScaleTransformationConfig(AlbumentationsConfig):
     )
     area_for_downscale: Literal["none", "image", "image_mask"] = Field(
         default="none",
-        description="area_for_downscale (enum); a SweepConfig expands it.",
+        description="area_for_downscale (enum); cannot be swept.",
     )
     interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos"] = Field(
         default="bilinear",
-        description="interpolation (enum); a SweepConfig expands it.",
+        description="interpolation (enum); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -1922,11 +1922,11 @@ class RandomResizedCropTransformationConfig(AlbumentationsConfig):
     )
     area_for_downscale: Literal["none", "image", "image_mask"] = Field(
         default="none",
-        description="area_for_downscale (enum); a SweepConfig expands it.",
+        description="area_for_downscale (enum); cannot be swept.",
     )
     interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos"] = Field(
         default="bilinear",
-        description="interpolation (enum); a SweepConfig expands it.",
+        description="interpolation (enum); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -1955,11 +1955,11 @@ class RandomSizedCropTransformationConfig(AlbumentationsConfig):
     )
     area_for_downscale: Literal["none", "image", "image_mask"] = Field(
         default="none",
-        description="area_for_downscale (enum); a SweepConfig expands it.",
+        description="area_for_downscale (enum); cannot be swept.",
     )
     interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos"] = Field(
         default="bilinear",
-        description="interpolation (enum); a SweepConfig expands it.",
+        description="interpolation (enum); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -1984,7 +1984,7 @@ class ResizeTransformationConfig(AlbumentationsConfig):
     )
     interpolation: Literal["nearest", "bilinear", "bicubic", "area", "lanczos"] = Field(
         default="bilinear",
-        description="interpolation (enum); a SweepConfig expands it.",
+        description="interpolation (enum); cannot be swept.",
     )
 
     @model_validator(mode="after")
@@ -2006,11 +2006,11 @@ class PadTransformationConfig(AlbumentationsConfig):
     )
     border_mode: Literal["constant", "replicate", "reflect", "wrap", "reflect_101"] = Field(
         default="constant",
-        description="border_mode (enum); a SweepConfig expands it.",
+        description="border_mode (enum); cannot be swept.",
     )
     fill: int = Field(
         default=0,
-        description="fill (fill); a SweepConfig expands it.",
+        description="fill (fill); cannot be swept.",
     )
 
     @model_validator(mode="after")
