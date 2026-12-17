@@ -327,8 +327,9 @@ operations:
         step: 0.1
 ```
 
-`{selection}` in an output path is substituted per selection, so one config can
-write several campaigns into separate directories. The `include` list names
+`{selection}` in an output path is replaced by the loader's `name`, so one config
+can write several campaigns into separate directories. With several loaders, the
+names must differ and `path` must contain `{selection}`. The `include` list names
 source columns to carry into the ledger beyond the generated ones.
 
 ## Extending it

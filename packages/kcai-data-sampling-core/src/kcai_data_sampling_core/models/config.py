@@ -57,6 +57,31 @@ class JobConfig(BaseModel):
     operations: SamplingInterfaceConfig = Field(description="The single transformations interface.")
 
     @model_validator(mode="after")
+    def _loaders_keep_apart(self) -> Self:
+        """Refuse loaders that would replace each other, or each other's ledger.
+
+        A loader's name is the name of its selection, and the key it is run
+        by.
+
+        Returns:
+            The validated job config.
+
+        Raises:
+            ValueError: If two loaders share a name, or if several loaders
+                write to one ledger path.
+        """
+        names = [loader.name for loader in self.dataloaders.loaders]
+        repeated = sorted({name for name in names if names.count(name) > 1})
+        if repeated:
+            raise ValueError(f"each dataloader needs its own name, repeated: {', '.join(repeated)}")
+        if len(names) > 1 and "{selection}" not in self.operations.outputs.path:
+            raise ValueError(
+                f"operations.outputs.path {self.operations.outputs.path!r} must contain '{{selection}}' with several "
+                "dataloaders: each ledger would replace the previous one"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _expand_sweeps(self) -> Self:
         """Expand any ``SweepConfig``-valued parameters at config validation.
 
