@@ -1,17 +1,15 @@
 # kcai-data-sampling-albumentation
 
-Albumentations adapters for the data-sampling pipeline. The package provides a
-unary image transformation catalogue (aliased under
-`kcai_data_sampling_albumentations.transforms`) built from a curated allowlist of
-Albumentations classes, with automatic schema extraction, dataclass-based
-configs, clipping/backpressure, and integration with the `Output` contract.
+76 image transformations from [Albumentations](https://albumentations.ai), to test
+how robust a model is: color, blur, noise, geometry, dropout, weather and compression.
+Each one is set in YAML, with a seed. The same configuration gives the same images.
 
 ## Quick start
 
 ### Install
 
 ```bash
-pip install kcai-data-sampling-albumentation
+pip install "kcai-data-sampling[job,albumentation]"
 ```
 
 ### Run the walkthrough
@@ -31,19 +29,14 @@ data under `examples/data/comma10k_sample/` and writes outputs under
 
 ## What this package does
 
-- **Curated catalogue**: A fixed allowlist of Albumentations transforms exposed
-  as unary image transforms with consistent naming and config schemas.
-- **Schema-driven configs**: Dataclasses and JSON-schema generation for
-  transform parameters; unknown or disallowed parameters are rejected.
-- **Geometry-safe handling**: Transforms that change geometry are tagged
-  (`resize_back`, `crop_back`) so the pipeline can track size semantics; the
-  contract remains unary image-only (no batch-wise structural assumptions).
-- **Robust execution**: Clipping to valid ranges, dtype handling, and
-  integration with the pipeline's `Output` (deterministic ids, recipe
-  emission).
-- **Discoverable**: Transforms are registered under
-  `kcai_data_sampling_albumentations.transforms` and surfaced by the plugin
-  system.
+- **Catalogue**: a fixed list of 76 transformations, with consistent names.
+- **Checked parameters**: an unknown or out-of-range parameter is refused before the
+  job starts.
+- **Sweeps**: number parameters can be swept. Choices (such as `interpolation`),
+  on/off parameters and `fill` cannot: list the transformation once per value.
+- **Same size out**: a transformation that changes the size, such as a crop, is
+  brought back to the size of the source image (`resize_back` or `crop_back`).
+- **Traceable**: each output has a stable id and its full settings in the ledger.
 
 ## Scope
 - The filters are based on the main usage scenarios
@@ -92,7 +85,7 @@ the sample data live in the repository (see *Run the walkthrough* above).
 |---|---|---|---|---|
 | `vertical_flip` | `VerticalFlip` | dihedral | — | — |
 | `rotate` | `Rotate` | geometric | `limit`, `interpolation`, `border_mode`, `fill` | — |
-| `shift_scale_rotate` | `ShiftScaleRotate` | geometric | `shift_limit`, `scale_limit`, `rotate_limit`, `interpolation`, `border_mode`, `fill` | — |
+| `shift_scale_rotate` | `ShiftScaleRotate` | geometric | `shift_limit`, `scale_limit`, `rotate_limit`, `interpolation`, `border_mode`, `fill`, `shift_limit_x`, `shift_limit_y` | — |
 | `elastic_transform` | `ElasticTransform` | geometric | `alpha`, `sigma`, `interpolation`, `border_mode`, `fill` | — |
 | `median_blur` | `MedianBlur` | blur | `blur_limit` | — |
 | `motion_blur` | `MotionBlur` | blur | `blur_limit`, `allow_shifted`, `angle_range`, `direction_range` | — |
@@ -109,14 +102,14 @@ the sample data live in the repository (see *Run the walkthrough* above).
 | `image_compression` | `ImageCompression` | compression | `compression_type`, `quality_range` | — |
 | `downscale` | `Downscale` | compression | `scale_range`, `downscale_interpolation`, `upscale_interpolation` (upstream's `interpolation_pair`: `nearest`, `bilinear`, `bicubic`, `area`, `lanczos`, `nearest_exact`; default `nearest` both ways; `area` then `nearest_exact` is a box pixelation) | — |
 | `random_crop` | `RandomCrop` | geometric | `height`, `width`, `border_mode`, `fill` | `resize_back` |
-| `pad_if_needed` | `PadIfNeeded` | geometric | `min_height`, `min_width`, `position`, `border_mode`, `fill` | `crop_back` |
+| `pad_if_needed` | `PadIfNeeded` | geometric | `min_height`, `min_width`, `position`, `border_mode`, `fill`, `pad_height_divisor`, `pad_width_divisor` | `crop_back` |
 | `gaussian_blur` | `GaussianBlur` | blur | `sigma_limit` | — |
 | `random_brightness_contrast` | `RandomBrightnessContrast` | color | `brightness_limit`, `contrast_limit`, `ensure_safe_range` | — |
 | `random_rain` | `RandomRain` | weather | `slant_range`, `drop_length` (omit for auto), `drop_width`, `blur_value`, `brightness_coefficient`, `rain_type` | — |
 | `d4` | `D4` | dihedral | — | — |
 | `square_symmetry` | `SquareSymmetry` | dihedral | — | — |
 | `safe_rotate` | `SafeRotate` | geometric | `limit`, `interpolation`, `border_mode`, `fill` | — |
-| `affine` | `Affine` | geometric | `scale`, `rotate`, `shear`, `interpolation`, `border_mode`, `fill` | — |
+| `affine` | `Affine` | geometric | `scale`, `rotate`, `shear`, `interpolation`, `border_mode`, `fill`, `translate_percent`, `translate_px` | — |
 | `perspective` | `Perspective` | geometric | `scale`, `interpolation`, `border_mode`, `fill` | — |
 | `grid_distortion` | `GridDistortion` | geometric | `num_steps`, `distort_limit`, `interpolation`, `border_mode`, `fill` | — |
 | `optical_distortion` | `OpticalDistortion` | geometric | `distort_limit`, `interpolation`, `border_mode`, `fill` | — |
@@ -140,6 +133,29 @@ the sample data live in the repository (see *Run the walkthrough* above).
 | `posterize` | `Posterize` | color | `num_bits` | — |
 | `rgb_shift` | `RGBShift` | color | `r_shift_limit`, `g_shift_limit`, `b_shift_limit` | — |
 | `random_tone_curve` | `RandomToneCurve` | color | `scale`, `per_channel` | — |
-| `planckian_jitter` | `PlanckianJitter` | color | `mode`, `sampling_method` | — |
+| `planckian_jitter` | `PlanckianJitter` | color | `mode`, `sampling_method`, `temperature_limit` | — |
 | `illumination` | `Illumination` | color | `mode`, `intensity_range`, `effect_type`, `angle_range`, `sigma_range` | — |
 | `plasma_brightness_contrast` | `PlasmaBrightnessContrast` | color | `brightness_range`, `contrast_range`, `plasma_size`, `roughness` | — |
+| `plasma_shadow` | `PlasmaShadow` | color | `shadow_intensity_range`, `plasma_size`, `roughness` | — |
+| `morphological` | `Morphological` | color | `scale`, `operation` | — |
+| `channel_shuffle` | `ChannelShuffle` | color | — | — |
+| `channel_dropout` | `ChannelDropout` | color | `channel_drop_range`, `fill` | — |
+| `chromatic_aberration` | `ChromaticAberration` | color | `primary_distortion_limit`, `secondary_distortion_limit`, `mode`, `interpolation` | — |
+| `grid_dropout` | `GridDropout` | dropout | `ratio`, `unit_size_range`, `holes_number_xy`, `random_offset`, `fill` | — |
+| `pixel_dropout` | `PixelDropout` | dropout | `dropout_prob`, `per_channel`, `drop_value` | — |
+| `xy_masking` | `XYMasking` | dropout | `num_masks_x`, `num_masks_y`, `mask_x_length`, `mask_y_length`, `fill` | — |
+| `frequency_masking` | `FrequencyMasking` | dropout | `freq_mask_param` | — |
+| `random_grid_shuffle` | `RandomGridShuffle` | dropout | `grid` | — |
+| `random_fog` | `RandomFog` | weather | `alpha_coef`, `fog_coef_range` | — |
+| `random_shadow` | `RandomShadow` | weather | `num_shadows_limit`, `shadow_dimension`, `shadow_intensity_range` | — |
+| `random_snow` | `RandomSnow` | weather | `brightness_coeff`, `snow_point_range`, `method` | — |
+| `random_sun_flare` | `RandomSunFlare` | weather | `src_radius`, `angle_range`, `num_flare_circles_range`, `method` | — |
+| `spatter` | `Spatter` | weather | `mean`, `std`, `gauss_sigma`, `cutout_threshold`, `intensity`, `mode` | — |
+| `center_crop` | `CenterCrop` | geometric | `height`, `width`, `pad_if_needed`, `border_mode`, `fill` | `resize_back` |
+| `crop` | `Crop` | geometric | `x_min`, `y_min`, `x_max`, `y_max`, `pad_if_needed`, `border_mode`, `fill` | `resize_back` |
+| `random_crop_from_borders` | `RandomCropFromBorders` | geometric | `crop_left`, `crop_right`, `crop_top`, `crop_bottom` | `resize_back` |
+| `random_scale` | `RandomScale` | geometric | `scale_limit`, `area_for_downscale`, `interpolation` | `resize_back` |
+| `random_resized_crop` | `RandomResizedCrop` | geometric | `size`, `scale`, `ratio`, `area_for_downscale`, `interpolation` | `resize_back` |
+| `random_sized_crop` | `RandomSizedCrop` | geometric | `min_max_height`, `size`, `w2h_ratio`, `area_for_downscale`, `interpolation` | `resize_back` |
+| `resize` | `Resize` | geometric | `height`, `width`, `interpolation` | `resize_back` |
+| `pad` | `Pad` | geometric | `padding`, `border_mode`, `fill` | `crop_back` |

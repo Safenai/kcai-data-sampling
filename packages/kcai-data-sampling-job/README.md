@@ -129,7 +129,7 @@ failed, count it, and go on). One left unset follows `errors.default`.
 | `images.on_decode_failure` | an image cannot be read: missing or damaged file, null value, wrong size |
 | `images.on_unsupported_format` | a file is in no image format that Pillow reads |
 | `images.on_transform_error` | a transformation fails on an image |
-| `timeseries.on_invalid_series` | a series cannot be cut into windows as asked |
+| `timeseries.on_invalid_series` | a series has a missing value, or cannot be cut into windows as asked |
 | `timeseries.on_transform_error` | a transformation fails on a window |
 | `tabular.on_missing_column` | a Parquet file lacks a needed column (image, values, id, `t0` or filter); the whole file is skipped |
 | `tabular.on_file_not_found` | a loader's `path` does not exist; the loader is skipped |
@@ -317,7 +317,6 @@ dataloaders:
       path: /path/to/samples.parquet
       id_column: id
       load_batch_size: 10
-      decode: img_bytes
       sample_path:
         - column: path
           prefix: /path/to/images
