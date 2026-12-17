@@ -158,6 +158,9 @@ pip install --upgrade "kcai-data-sampling[job,images]"
 - Fill missing values in your series, or skip those series with the setting above.
 - With several dataloaders, give each its own name and put `{selection}` in
   `outputs.path`.
+- If a LaMa download was interrupted with an older version, delete `big-lama.pt` from
+  the cache folder (`$KCAI_WEIGHTS_DIR`, or `.cache/` by default). The new version
+  only protects new downloads.
 
 **Re-run these jobs: their results may be wrong**
 
