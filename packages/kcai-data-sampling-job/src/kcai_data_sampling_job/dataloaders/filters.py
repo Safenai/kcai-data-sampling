@@ -28,7 +28,7 @@ def build_filter_condition(
         A filter condition suitable for the target backend.
     """
     if isinstance(values, list):
-        if any(has_pattern(v) for v in values):
+        if any(isinstance(v, str) and has_pattern(v) for v in values):
             return wildcard_fn(col, values)
         return isin_fn(col, values)
     return equal_fn(col, values)
