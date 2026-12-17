@@ -394,6 +394,25 @@ def test_null_series_is_a_failure(tmp_path: Path) -> None:
     assert selection.failures == 1
 
 
+@pytest.mark.parametrize("hole", [None, float("nan")], ids=["null", "NaN"])
+def test_a_missing_value_fails_its_series(tmp_path: Path, hole: float | None) -> None:
+    """One hole fails the whole series, and leaves the others alone."""
+    rows = {"full": [0.0, 1.0, 2.0, 3.0], "holed": [0.0, 1.0, hole, 3.0]}
+    path = _write_series(tmp_path / "s.parquet", rows)
+    windows = {"mode": "consecutive", "window": 2}
+    with pytest.raises(ValueError, match=r"'holed' has missing values \(null or NaN\): 1, the first at step 2"):
+        _batches(path, windows)
+    assert [series for series, _ in _keys(_batches(path, windows, errors=SKIP))] == ["full", "full"]
+
+
+def test_a_missing_value_in_another_channel_does_not_matter(tmp_path: Path) -> None:
+    """Only the selected channels must be complete."""
+    rows = {"a": [[0.0, None], [1.0, 5.0]]}
+    path = _write_series(tmp_path / "s.parquet", rows)
+    (batch,) = _batches(path, {"mode": "consecutive", "window": 2}, channels=[0])
+    assert batch.data[0, :, 0].tolist() == [0.0, 1.0]
+
+
 def test_filters_select_series(tmp_path: Path) -> None:
     """A ``filters`` entry keeps only the matching series."""
     path = _write_series(tmp_path / "s.parquet")

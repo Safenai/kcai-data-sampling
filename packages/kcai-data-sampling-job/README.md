@@ -269,11 +269,13 @@ parameters, declare two loaders, one per channel. A series that lacks a listed
 channel is a failed row. A window's id is opaque,
 a 12-hex hash of `(series, start, end)`: the same window has the same id in
 both modes. A batch is `(B, W, C)` float64 with axes `(time, channel)` and no
-value range. A series that cannot be windowed as asked (null values, a null
+value range. A series that cannot be windowed as asked (a missing value, a null
 `t0` with a `t0_column`, a different channel count, independent windows that
 do not fit) counts as a
 failed row (see [Errors](#errors)); a series shorter than one window simply yields
-none.
+none. A missing value is a null or a NaN in one of the selected channels: fill it or
+drop the series beforehand, or skip such series with
+`errors.timeseries.on_invalid_series: silent_fail`.
 
 ```yaml
 dataloaders:

@@ -187,6 +187,7 @@ def cut_windows(
             if the ``independent`` windows cannot be placed in it.
     """
     series = select_channels(series, channels, series_id)
+    refuse_missing_values(series, series_id)
     starts = window_starts(len(series), windows, series_id)
     width = windows.window
     ends = [s + width - 1 for s in starts]
@@ -228,6 +229,27 @@ def window_starts(
     if isinstance(windows, IndependentWindowsConfig):
         return independent_starts(length, windows, series_id)
     return consecutive_starts(length, windows.window, windows.stride or windows.window)
+
+
+def refuse_missing_values(series: np.ndarray, series_id: str) -> None:
+    """Refuse a series with a hole in it.
+
+    A transformation could spread the hole to the whole window, and a model
+    cannot train on it. Filling it is a choice for whoever prepares the data.
+
+    Args:
+        series: The series ``(T, C)``, its selected channels only.
+        series_id: The series identifier, for the message.
+
+    Raises:
+        ValueError: If a value is null or NaN.
+    """
+    missing = np.isnan(series)
+    if missing.any():
+        raise ValueError(
+            f"series {series_id!r} has missing values (null or NaN): {int(missing.sum())}, "
+            f"the first at step {int(missing.any(axis=1).argmax())}"
+        )
 
 
 def select_channels(series: np.ndarray, channels: list[int] | None, series_id: str) -> np.ndarray:
@@ -629,7 +651,8 @@ class TimeSeriesDataSelection(DataSelection):
         """Read one series and cut it with :func:`cut_windows`, or count it as a failure.
 
         A series shorter than one window yields no window and is not a
-        failure. These are: a null values row, a null ``t0`` when the loader
+        failure. These are: a null values row, a missing value in the selected
+        channels, a null ``t0`` when the loader
         has a ``t0_column``, a series without one of the selected
         ``channels``, ``independent`` windows that do not fit, and another
         channel count than the first series (the batch stacks windows of one
