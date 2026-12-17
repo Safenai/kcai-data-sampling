@@ -53,7 +53,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing_extensions import override
 
 from kcai_data_sampling_job.dataloaders.api.parquet import _match_wildcard_arrow
-from kcai_data_sampling_job.dataloaders.errors import add_skip_hint, files_to_skip
+from kcai_data_sampling_job.dataloaders.errors import add_skip_hint, count_selected, files_to_skip
 from kcai_data_sampling_job.dataloaders.filters import build_filter_condition
 
 logger = logging.getLogger(__name__)
@@ -441,6 +441,7 @@ class TimeSeriesDataSelection(DataSelection):
         self.filter_expr: Any = None
         self._parquet: pq.ParquetDataset | None = None
         self._lengths: list[int] = []
+        self._max_windows = 0
         self._channels: int | None = None
         self._skipped_files: dict[str, int] = {}
         self._failures = 0
@@ -487,8 +488,13 @@ class TimeSeriesDataSelection(DataSelection):
         del columns_list
         self.filter_expr = self._build_filter_expr()
         self._parquet = pq.ParquetDataset(self.config.path, filters=self.filter_expr)
+        filter_columns = [item.column for item in self.config.filters or []]
         self._skipped_files = files_to_skip(
-            "timeseries_parquet", self._parquet.fragments, self._missing_columns, self.errors["on_missing_column"]
+            "timeseries_parquet",
+            self._parquet.fragments,
+            self._missing_columns,
+            lambda fragment: count_selected(fragment, self.filter_expr, filter_columns),
+            self.errors["on_missing_column"],
         )
         self._failures = sum(self._skipped_files.values())
         self._lengths = []
@@ -498,6 +504,7 @@ class TimeSeriesDataSelection(DataSelection):
             self._check_key_columns(fragment.physical_schema)
             self._check_t0_column(fragment.physical_schema)
             self._lengths.extend(self._series_lengths(fragment))
+        self._max_windows = self._count_windows()
 
     def _missing_columns(self, schema: pa.Schema) -> list[str]:
         """The needed columns that a file lacks: filters, values, id and ``t0``.
@@ -519,17 +526,21 @@ class TimeSeriesDataSelection(DataSelection):
             fragment: The file, as a pyarrow fragment.
 
         Returns:
-            The lengths: the ``n_steps`` column of the filtered rows when the
-            file has it, else the size of every row's values.
+            The lengths of the series the filters keep: the ``n_steps``
+            column when the file has it, else the size of the values.
         """
         if "n_steps" in fragment.physical_schema.names:
             lengths = fragment.to_table(columns=["n_steps"], filter=self.filter_expr, use_threads=self.threads > 1)
             return [int(n or 0) for n in lengths.column("n_steps").to_pylist()]
         counts: list[int] = []
+        values = self.config.values_column
+        columns = list(dict.fromkeys([values, *(item.column for item in self.config.filters or [])]))
         for batch in pq.ParquetFile(fragment.path).iter_batches(
-            batch_size=ARROW_ROW_BATCH_SIZE, columns=[self.config.values_column], use_threads=self.threads > 1
+            batch_size=ARROW_ROW_BATCH_SIZE, columns=columns, use_threads=self.threads > 1
         ):
-            counts.extend(int(n or 0) for n in pc.list_value_length(batch.column(0)).to_pylist())
+            if self.filter_expr is not None:
+                batch = batch.filter(self.filter_expr)
+            counts.extend(int(n or 0) for n in pc.list_value_length(batch.column(values)).to_pylist())
         return counts
 
     def _check_key_columns(self, schema: pa.Schema) -> None:
@@ -570,21 +581,32 @@ class TimeSeriesDataSelection(DataSelection):
         if not pa.types.is_integer(kind):
             raise ValueError(f"timeseries_parquet: t0_column {name!r} must be an integer step count, got {kind}")
 
-    @override
-    def get_nb_batches(self) -> int:
-        """Return the estimated number of batches, from the series lengths.
+    @property
+    def max_samples(self) -> int:
+        """The most windows this selection can give; an invalid series gives none."""
+        return self._max_windows
+
+    def _count_windows(self) -> int:
+        """Count the windows from the series lengths.
 
         Returns:
-            ``ceil(windows / load_batch_size)``; an independent selection is
-            counted at ``n_windows`` per series.
+            The number of windows; an independent selection is counted at
+            ``n_windows`` per series.
         """
         window = self.windows.window
         if isinstance(self.windows, IndependentWindowsConfig):
-            total = self.windows.n_windows * len(self._lengths)
-        else:
-            stride = self.windows.stride or window
-            total = sum(len(range(0, n - window + 1, stride)) for n in self._lengths)
-        return -(-total // self.load_batch_size)
+            return self.windows.n_windows * len(self._lengths)
+        stride = self.windows.stride or window
+        return sum(len(range(0, n - window + 1, stride)) for n in self._lengths)
+
+    @override
+    def get_nb_batches(self) -> int:
+        """Return the estimated number of batches.
+
+        Returns:
+            ``ceil(max_samples / load_batch_size)``.
+        """
+        return -(-self.max_samples // self.load_batch_size)
 
     def _fail_row(self, error: ValueError) -> None:
         """Count a series that could not be windowed; raise under ``fail_fast``.
@@ -719,7 +741,7 @@ class TimeSeriesDataSelection(DataSelection):
         row_offset = 0
         for file in self._parquet.files:
             if file in self._skipped_files:
-                row_offset += self._skipped_files[file]
+                row_offset += pq.ParquetFile(file).metadata.num_rows
                 continue
             for record in pq.ParquetFile(file).iter_batches(
                 batch_size=ARROW_ROW_BATCH_SIZE, use_threads=self.threads > 1

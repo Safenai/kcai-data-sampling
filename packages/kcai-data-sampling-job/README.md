@@ -136,10 +136,17 @@ errors:
     on_decode_failure: silent_fail
 ```
 
-- **Limit.** `max_failure_rate` (0.05 by default) is the share of a selection
-  that may be skipped. It is checked at the end of each selection: above it, the
-  job stops. A sample counts once, even when several transformations fail on it.
-  The rows of a skipped file count; a skipped loader does not.
+- **Limit.** `max_failure_rate` (0.05 by default) is the number of failed samples
+  over the total number of samples, in each loader's selection. The rows that
+  `filters` remove are in neither number. The job stops as soon as it cannot end
+  within the limit: with 1000 images and 0.05, at the 51st failure.
+- **What counts.** A sample counts once, even when several transformations fail on
+  it. The rows of a skipped file count; a skipped loader does not. For time
+  series, the failed series and the failed windows are two shares, combined: 10 %
+  of the series, then 10 % of the windows of the others, make 19 %.
+- **`n_steps`.** When a file of series has this column, it gives their lengths,
+  and so the total number of windows: a job whose values are too low may stop too
+  early.
 - **Transformations.** A sample keeps its outputs from the transformations that
   worked. When a batch fails, its samples are run again one by one, so the others
   are not lost.

@@ -170,6 +170,7 @@ class SamplingJob:
         from tqdm import tqdm
 
         self._nb_transformed = self._nb_transform_failures = 0
+        self._stop_above_failure_rate(selection)
         batches_iter = (
             tqdm(
                 selection,
@@ -186,7 +187,9 @@ class SamplingJob:
         for batch in batches_iter:
             row_count += self._process_batch(selection, batch)
 
-        self._check_failure_rate(selection)
+        counts = self._stop_above_failure_rate(selection, final=True)
+        if counts:
+            logger.warning("selection '%s': %s; they are skipped", selection.name, counts)
 
         for writer in (self.payload_writer, self.ledger_writer):
             if writer is not None:
@@ -237,6 +240,7 @@ class SamplingJob:
         Returns:
             The number of output rows emitted for this chunk.
         """
+        self._stop_above_failure_rate(selection)
         runner = TransformationRunner(batch)
         pending: list[dict[str, Any]] = []
         passed = self._passed_rows(batch)
@@ -249,6 +253,7 @@ class SamplingJob:
             ]
             self._nb_transformed += len(group)
             self._nb_transform_failures += len(failed)
+            self._stop_above_failure_rate(selection)
             for i in range(len(group)):
                 for per_sample in outputs:
                     for output in per_sample[i]:
@@ -426,8 +431,12 @@ class SamplingJob:
             row.update({k: v for k, v in passed.items() if k not in row})
         return row
 
-    def _check_failure_rate(self, selection: SourceSelection) -> None:
-        """Abort when too many of the selection's samples failed.
+    def _stop_above_failure_rate(self, selection: SourceSelection, final: bool = False) -> str:
+        """Stop the job once too many of the selection's samples failed.
+
+        Before the end, the share lost is the one of the whole selection if
+        all that is left succeeds: the job stops as soon as it cannot end
+        within the limit, and never when it still can.
 
         What fails at load is counted in rows of the source, and what fails
         in a transformation in samples: one series gives many windows. The
@@ -435,26 +444,33 @@ class SamplingJob:
         once, however many transformations fail on it.
 
         Args:
-            selection: The selection just processed.
+            selection: The selection being processed.
+            final: Whether every batch is processed.
+
+        Returns:
+            What failed, as text; empty when nothing did.
 
         Raises:
             RuntimeError: If the share lost exceeds ``max_failure_rate``.
         """
         failures = int(getattr(selection, "failures", 0))
-        total = int(getattr(selection, "nb_samples", 0))
+        rows = int(getattr(selection, "nb_samples", 0))
         if not failures and not self._nb_transform_failures:
-            return
+            return ""
         # Exact fractions: 5 failures out of 100 are not above 0.05.
-        lost = Fraction(failures, total) if total else Fraction(0)
-        counts = f"{failures}/{total} rows failed"
-        if self._nb_transform_failures:
-            lost += (1 - lost) * Fraction(self._nb_transform_failures, self._nb_transformed)
-            counts += f" at load and {self._nb_transform_failures}/{self._nb_transformed} samples in a transformation"
+        lost = Fraction(failures, rows) if rows else Fraction(0)
+        counts = f"{failures}/{rows} rows failed"
+        # A loader that does not give its number of samples is judged at the end.
+        samples = self._nb_transformed if final else getattr(selection, "max_samples", None)
+        if self._nb_transform_failures and samples is not None:
+            samples = max(samples, self._nb_transformed)
+            lost += (1 - lost) * Fraction(self._nb_transform_failures, samples)
+            counts += f" at load and {self._nb_transform_failures}/{samples} samples in a transformation"
         if float(lost) > self.errors.max_failure_rate:
             raise RuntimeError(
                 f"selection '{selection.name}': {counts}, above the max_failure_rate {self.errors.max_failure_rate}"
             )
-        logger.warning("selection '%s': %s; they are skipped", selection.name, counts)
+        return counts
 
 
 def _some_ids(group: Batch) -> str:

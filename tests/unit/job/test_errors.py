@@ -2,7 +2,8 @@
 
 Each test breaks one thing in a small job and runs it under both actions. Also
 checked: what is stopped by default, how the settings combine, that a batch
-loses only its bad sample, and how the failure rate counts.
+loses only its bad sample, how the failure rate counts, and when it stops the
+job.
 """
 
 from pathlib import Path
@@ -192,6 +193,93 @@ def test_failures_at_load_and_in_a_transformation_add_up(tmp_path: Path, monkeyp
     run(_config(tmp_path, [loader], {"default": "silent_fail", "max_failure_rate": 0.5}))
     with pytest.raises(RuntimeError, match="1/4 rows failed at load and 1/3 samples"):
         run(_config(tmp_path, [loader], {"default": "silent_fail", "max_failure_rate": 0.49}))
+
+
+# --- when the job stops ---------------------------------------------------
+
+
+def test_the_job_stops_once_it_cannot_end_within_the_limit(tmp_path: Path, monkeypatch) -> None:
+    """20 images and a limit of 10 %: the 3rd failure stops the job, the 2nd does not."""
+    sizes = _fail_on(monkeypatch, HorizontalFlip, lambda x: True)
+    table = pa.concat_tables([pq.read_table(_table(tmp_path))] * 5)
+    pq.write_table(table, tmp_path / "images.parquet")
+    with pytest.raises(RuntimeError, match="3/20 samples in a transformation"):
+        run(_config(tmp_path, [_loader(tmp_path / "images.parquet")], _skip("images", "on_transform_error", 0.1)))
+    assert len(sizes) == 3
+
+
+def test_unreadable_images_stop_the_job_at_the_batch_they_are_in(tmp_path: Path, monkeypatch) -> None:
+    """The batches before are processed, that one is not."""
+    sizes = _fail_on(monkeypatch, HorizontalFlip, lambda x: False)
+    good, bad = str(tmp_path / "0.png"), _bad_image(tmp_path, "missing")
+    loader = _loader(_table(tmp_path, path=[good, bad, bad, good]), load_batch_size=1)
+    with pytest.raises(RuntimeError, match="2/4 rows failed"):
+        run(_config(tmp_path, [loader], _skip("images", "on_decode_failure", 0.25)))
+    assert len(sizes) == 1
+
+
+def test_skipped_files_above_the_limit_stop_the_job_before_it_starts(tmp_path: Path, monkeypatch) -> None:
+    """Their rows are known from the start: no image is transformed."""
+    sizes = _fail_on(monkeypatch, HorizontalFlip, lambda x: False)
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    _table(folder, "1")
+    _table(folder, "2", id=None)
+    with pytest.raises(RuntimeError, match="4/8 rows failed"):
+        run(_config(tmp_path, [_loader(folder)], _skip("tabular", "on_missing_column", 0.4)))
+    assert sizes == []
+
+
+@pytest.mark.parametrize("failing", [{0}, {3}, {0, 1}, {0, 3}, {2, 3}])
+def test_the_place_of_the_failures_does_not_matter(tmp_path: Path, monkeypatch, failing: set[int]) -> None:
+    """At the limit exactly the job ends; just below it, it stops, first sample or last."""
+    _fail_on(monkeypatch, HorizontalFlip, lambda x: int(x[0, 0, 0]) in failing)
+    loader, rate = _loader(_table(tmp_path)), len(failing) / ROWS
+    run(_config(tmp_path, [loader], _skip("images", "on_transform_error", rate)))
+    assert len(_ledger(tmp_path)) == ROWS - len(failing)
+    with pytest.raises(RuntimeError, match="above the max_failure_rate"):
+        run(_config(tmp_path, [loader], _skip("images", "on_transform_error", rate - 0.01)))
+
+
+# --- the total: the filtered selection ------------------------------------
+
+
+def test_the_rows_a_filter_removes_do_not_count(tmp_path: Path) -> None:
+    """2 rows kept and 1 of them unreadable are 50 %; the unreadable row removed is nothing."""
+    good, bad = str(tmp_path / "0.png"), _bad_image(tmp_path, "missing")
+    loader = _loader(_table(tmp_path, path=[good, bad, bad, good]), filters=[{"column": "id", "values": ["a", "b"]}])
+    with pytest.raises(RuntimeError, match="1/2 rows failed"):
+        run(_config(tmp_path, [loader], _skip("images", "on_decode_failure", 0.49)))
+    assert run(_config(tmp_path, [loader], _skip("images", "on_decode_failure", 0.5))) == {"images": 1}
+
+
+def test_a_skipped_file_counts_the_rows_its_filter_keeps(tmp_path: Path) -> None:
+    """1 row of 4 in the skipped file and 1 of 4 in the other: 1/2."""
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    _table(folder, "1", path=None)
+    _table(folder, "2")
+    loader = _loader(folder, id_column=None, filters=[{"column": "id", "values": ["c"]}])
+    with pytest.raises(RuntimeError, match="1/2 rows failed"):
+        run(_config(tmp_path, [loader], _skip("tabular", "on_missing_column", 0.49)))
+    run(_config(tmp_path, [loader], _skip("tabular", "on_missing_column", 0.5)))
+    assert [r["parent_id"] for r in _ledger(tmp_path)] == ["1"]
+
+
+@pytest.mark.parametrize("n_steps", [False, True])
+def test_the_series_a_filter_removes_do_not_count(tmp_path: Path, monkeypatch, n_steps: bool) -> None:
+    """The windows are those of the 2 series kept: the 2nd failure of 4 is above 25 %."""
+    sizes = _fail_on(monkeypatch, Jitter, lambda x: True)
+    loader = _series_loader(
+        tmp_path,
+        windows={"mode": "consecutive", "window": 4},
+        filters=[{"column": "series_id", "values": ["a", "b"]}],
+    )
+    table = {"series_id": list("abcdef"), "values": [[0.0] * 8] * 6}
+    pq.write_table(pa.table({**table, "n_steps": [8] * 6} if n_steps else table), tmp_path / "series.parquet")
+    with pytest.raises(RuntimeError, match="2/4 samples in a transformation"):
+        run(_config(tmp_path, [loader], _skip("timeseries", "on_transform_error", 0.25), "jitter"))
+    assert len(sizes) == 2
 
 
 # --- time series ----------------------------------------------------------

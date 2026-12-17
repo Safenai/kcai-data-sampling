@@ -34,7 +34,7 @@ import pyarrow.parquet as pq
 from pydantic import Field
 from typing_extensions import override
 
-from kcai_data_sampling_job.dataloaders.errors import add_skip_hint, files_to_skip
+from kcai_data_sampling_job.dataloaders.errors import add_skip_hint, count_selected, files_to_skip
 from kcai_data_sampling_job.utils.images import UnsupportedImageFormatError, decode_image
 
 logger = logging.getLogger(__name__)
@@ -190,6 +190,7 @@ class ParquetDataSelection(DataSelection):
         self.filter_expr = None
         self._parquet: pq.ParquetDataset | None = None
         self.samples_count = 0
+        self._rows_read = 0
         self._skipped_files: dict[str, int] = {}
         self._failures = 0
 
@@ -204,8 +205,13 @@ class ParquetDataSelection(DataSelection):
 
     @property
     def nb_samples(self) -> int:
-        """Estimated number of rows in this selection."""
+        """Number of rows in this selection, after the filters."""
         return self.samples_count
+
+    @property
+    def max_samples(self) -> int:
+        """The most samples this selection can give: its rows less those skipped so far."""
+        return self.samples_count - self._failures
 
     def _build_filter_expr(self) -> Any:
         """Build a pyarrow filter expression from the filters dictionary.
@@ -246,13 +252,16 @@ class ParquetDataSelection(DataSelection):
         self.columns_list = columns_list or None
         self.filter_expr = self._build_filter_expr()
         self._parquet = pq.ParquetDataset(self.path, filters=self.filter_expr)
-        if len(self._parquet.fragments) > 0:
-            self.samples_count = sum(p.count_rows() for p in self._parquet.fragments)
-        else:
-            self.samples_count = 0
+        fragments = self._parquet.fragments
+
+        def count(fragment: Any) -> int:
+            return count_selected(fragment, self.filter_expr, self.filter_columns)
+
         self._skipped_files = files_to_skip(
-            "parquet", self._parquet.fragments, self._missing_columns, self.errors["on_missing_column"]
+            "parquet", fragments, self._missing_columns, count, self.errors["on_missing_column"]
         )
+        self.samples_count = sum(count(f) for f in fragments)
+        self._rows_read = sum(f.count_rows() for f in fragments if f.path not in self._skipped_files)
         self._failures = sum(self._skipped_files.values())
 
     def _missing_columns(self, schema: pa.Schema) -> list[str]:
@@ -292,7 +301,7 @@ class ParquetDataSelection(DataSelection):
         return merged
 
     def __len__(self) -> int:
-        """Number of rows estimated for this selection."""
+        """Number of rows in this selection, after the filters."""
         return int(self.samples_count)
 
     @override
@@ -300,9 +309,10 @@ class ParquetDataSelection(DataSelection):
         """Return the estimated number of batches.
 
         Returns:
-            ``ceil(samples_count / load_batch_size)``.
+            ``ceil(rows read / load_batch_size)``: the filters apply to each
+            batch once read.
         """
-        return int(len(self) / self.load_batch_size) + (len(self) % self.load_batch_size > 0)
+        return -(-self._rows_read // self.load_batch_size)
 
     def _apply_transforms(self, batch: pa.RecordBatch) -> pa.RecordBatch:
         """Apply column casts to the batch.

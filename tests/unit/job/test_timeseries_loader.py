@@ -574,7 +574,7 @@ def test_n_steps_is_used_for_the_batch_count_estimate(tmp_path: Path) -> None:
 
 
 def test_bootstrap_streams_lengths_across_files_and_filters(tmp_path: Path) -> None:
-    """A filtered multi-file dataset counts every retained row, not just survivors."""
+    """A filtered multi-file dataset counts only the series the filter keeps."""
     dataset = tmp_path / "dataset"
     dataset.mkdir()
     _write_series(dataset / "one.parquet", {"a": [0.0] * 8, "b": [1.0] * 8})
@@ -586,7 +586,8 @@ def test_bootstrap_streams_lengths_across_files_and_filters(tmp_path: Path) -> N
     loader = TimeSeriesParquetDataLoader("s", config)
     (selection,) = loader.get_selections()
     selection.bootstrap(None)
-    assert selection.get_nb_batches() == 4
+    assert selection.nb_samples == 2
+    assert selection.get_nb_batches() == 2
     batches = list(selection)
     assert [len(b.data) for b in batches] == [2, 2]
     assert _keys(batches) == [("b", 0), ("b", 4), ("d", 0), ("d", 4)]
