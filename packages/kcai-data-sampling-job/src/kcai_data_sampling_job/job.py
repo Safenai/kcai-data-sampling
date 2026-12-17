@@ -13,6 +13,7 @@ chunk, and each output is its own row — there is no chain and no intermediate
 stage between the source sample and the output.
 """
 
+from fractions import Fraction
 import json
 import logging
 from typing import Any, cast
@@ -26,6 +27,7 @@ from kcai_data_sampling_core.utils.runner import TransformationRunner
 
 from kcai_data_sampling_job.dataloaders import DataLoader
 from kcai_data_sampling_job.dataloaders import DataSelection as SourceSelection
+from kcai_data_sampling_job.dataloaders.errors import add_skip_hint, errors_section
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +49,10 @@ GENERATOR_COLUMNS = (
     "target_model",
     "artifact",
 )
+
+
+class OutputCountError(ValueError):
+    """A unary transformation did not give one output per sample."""
 
 
 class SamplingJob:
@@ -102,6 +108,9 @@ class SamplingJob:
         self.exclude_columns = exclude_columns
         self._passed_column_names: list[str] | None = None
         self._passed_column_names_available: tuple[str, ...] | None = None
+        self._errors_section = "images"
+        self._nb_transformed = 0
+        self._nb_transform_failures = 0
 
     def run(self) -> dict[str, int]:
         """Run the job over every selection of every loader.
@@ -126,48 +135,91 @@ class SamplingJob:
         """Process every selection, and flush the writers after each one.
 
         Returns:
-            The number of emitted output rows per selection name.
+            The number of emitted output rows per selection name; a selection
+            whose file does not exist is not in it.
+
+        Raises:
+            FileNotFoundError: If no selection has its file.
         """
         summary: dict[str, int] = {}
         from tqdm import tqdm
 
-        selections = [s for loader in self.dataloaders.values() for s in loader.get_selections()]
+        selections = [
+            (errors_section(loader), s) for loader in self.dataloaders.values() for s in loader.get_selections()
+        ]
 
         selection_iter = tqdm(selections, desc="selection", position=0) if self.progress_bar else selections
 
-        for selection in selection_iter:
-            selection.bootstrap(None)
-
-            batches_iter = (
-                tqdm(
-                    selection,
-                    desc="batches",
-                    position=1,
-                    leave=False,
-                    total=selection.get_nb_batches(),
-                )
-                if self.progress_bar
-                else selection
-            )
-
-            row_count = 0
-            for batch in batches_iter:
-                row_count += self._process_batch(selection, batch)
-
-            self._check_failure_rate(selection)
-
-            if self.payload_writer is not None:
-                self.payload_writer.flush()
-            if self.ledger_writer is not None:
-                self.ledger_writer.flush()
-            summary[selection.name] = row_count
-            logger.info(
-                "Selection '%s': %s output rows, %s payload files",
-                selection.name,
-                row_count,
-                (self.payload_writer and "enabled") or "disabled",
-            )
+        for section, selection in selection_iter:
+            self._errors_section = section
+            if self._open(selection):
+                summary[selection.name] = self._run_selection(selection)
+        if selections and not summary:
+            raise FileNotFoundError("no loader has its Parquet file: nothing was processed")
         return summary
+
+    def _run_selection(self, selection: SourceSelection) -> int:
+        """Process every batch of an open selection, then flush the writers.
+
+        Args:
+            selection: The selection, already open.
+
+        Returns:
+            The number of emitted output rows.
+        """
+        from tqdm import tqdm
+
+        self._nb_transformed = self._nb_transform_failures = 0
+        batches_iter = (
+            tqdm(
+                selection,
+                desc="batches",
+                position=1,
+                leave=False,
+                total=selection.get_nb_batches(),
+            )
+            if self.progress_bar
+            else selection
+        )
+
+        row_count = 0
+        for batch in batches_iter:
+            row_count += self._process_batch(selection, batch)
+
+        self._check_failure_rate(selection)
+
+        for writer in (self.payload_writer, self.ledger_writer):
+            if writer is not None:
+                writer.flush()
+        logger.info(
+            "Selection '%s': %s output rows, %s payload files",
+            selection.name,
+            row_count,
+            (self.payload_writer and "enabled") or "disabled",
+        )
+        return row_count
+
+    def _open(self, selection: SourceSelection) -> bool:
+        """Open a selection's dataset.
+
+        Args:
+            selection: The selection to open.
+
+        Returns:
+            ``False`` when its file does not exist and is to be skipped.
+
+        Raises:
+            FileNotFoundError: If its file does not exist, under ``fail_fast``.
+        """
+        try:
+            selection.bootstrap(None)
+        except FileNotFoundError as error:
+            if self.errors.actions(self._errors_section)["on_file_not_found"] == "fail_fast":
+                add_skip_hint(error, "such loaders", "errors.tabular.on_file_not_found")
+                raise
+            logger.warning("selection '%s' skipped, file not found: %s", selection.name, error)
+            return False
+        return True
 
     def _process_batch(self, selection: SourceSelection, batch: Batch) -> int:
         """Run every transformation independently over one decoded batch.
@@ -191,9 +243,12 @@ class SamplingJob:
 
         for start in range(0, len(batch), self.transform_batch_size):
             group = batch.slice(start, self.transform_batch_size)
+            failed: set[int] = set()
             outputs = [
-                self._outputs_per_sample(runner, transformation, group) for transformation in self.transformations
+                self._outputs_or_skip(runner, transformation, group, failed) for transformation in self.transformations
             ]
+            self._nb_transformed += len(group)
+            self._nb_transform_failures += len(failed)
             for i in range(len(group)):
                 for per_sample in outputs:
                     for output in per_sample[i]:
@@ -202,6 +257,52 @@ class SamplingJob:
         if self.ledger_writer is not None and pending:
             self.ledger_writer.add_rows(selection.name, pending)
         return len(pending)
+
+    def _outputs_or_skip(
+        self,
+        runner: TransformationRunner,
+        transformation: Transformation,
+        group: Batch,
+        failed: set[int],
+        first: int = 0,
+    ) -> list[list[Output]]:
+        """Apply one transformation to a group, under ``on_transform_error``.
+
+        When it fails on several samples together, it runs again on each one
+        alone, so only the samples at fault are skipped.
+
+        Args:
+            runner: The batch's transformation runner.
+            transformation: The transformation to apply.
+            group: The samples to transform.
+            failed: Receives the positions of the samples it fails on.
+            first: The position of the group's first sample.
+
+        Returns:
+            One list of outputs per sample of the group; empty for a sample
+            it fails on.
+
+        Raises:
+            Exception: The transformation's own error, under ``fail_fast``.
+        """
+        try:
+            return self._outputs_per_sample(runner, transformation, group)
+        except OutputCountError:
+            raise
+        except Exception as error:
+            if self.errors.actions(self._errors_section)["on_transform_error"] == "fail_fast":
+                error.add_note(f"{transformation.algorithm} failed on {_some_ids(group)}.")
+                add_skip_hint(error, "such samples", f"errors.{self._errors_section}.on_transform_error")
+                raise
+            if len(group) == 1:
+                failed.add(first)
+                logger.warning("%s failed on %s, skipped: %s", transformation.algorithm, _some_ids(group), error)
+                return [[]]
+        return [
+            outputs
+            for i in range(len(group))
+            for outputs in self._outputs_or_skip(runner, transformation, group.slice(i, 1), failed, first + i)
+        ]
 
     @staticmethod
     def _outputs_per_sample(
@@ -222,14 +323,14 @@ class SamplingJob:
             One list of outputs per sample of the group, in order.
 
         Raises:
-            ValueError: If a unary transformation did not give one output per
-                sample.
+            OutputCountError: If a unary transformation did not give one
+                output per sample.
         """
         if transformation.arity == "n-ary":
             return [runner.run(transformation, batch=group.slice(i, 1)) for i in range(len(group))]
         outputs = runner.run(transformation, batch=group)
         if len(outputs) != len(group):
-            raise ValueError(
+            raise OutputCountError(
                 f"{transformation.algorithm} gave {len(outputs)} outputs for {len(group)} samples; "
                 "a unary transformation gives one per sample."
             )
@@ -326,18 +427,46 @@ class SamplingJob:
         return row
 
     def _check_failure_rate(self, selection: SourceSelection) -> None:
-        """Abort when the selection's failure rate exceeds the policy.
+        """Abort when too many of the selection's samples failed.
+
+        What fails at load is counted in rows of the source, and what fails
+        in a transformation in samples: one series gives many windows. The
+        second share applies to what the first one leaves. A sample counts
+        once, however many transformations fail on it.
 
         Args:
             selection: The selection just processed.
 
         Raises:
-            RuntimeError: If failures/samples exceed ``max_failure_rate``.
+            RuntimeError: If the share lost exceeds ``max_failure_rate``.
         """
         failures = int(getattr(selection, "failures", 0))
         total = int(getattr(selection, "nb_samples", 0))
-        if total and failures / total > self.errors.max_failure_rate:
+        if not failures and not self._nb_transform_failures:
+            return
+        # Exact fractions: 5 failures out of 100 are not above 0.05.
+        lost = Fraction(failures, total) if total else Fraction(0)
+        counts = f"{failures}/{total} rows failed"
+        if self._nb_transform_failures:
+            lost += (1 - lost) * Fraction(self._nb_transform_failures, self._nb_transformed)
+            counts += f" at load and {self._nb_transform_failures}/{self._nb_transformed} samples in a transformation"
+        if float(lost) > self.errors.max_failure_rate:
             raise RuntimeError(
-                f"selection '{selection.name}': {failures}/{total} rows failed, above the "
-                f"max_failure_rate {self.errors.max_failure_rate}"
+                f"selection '{selection.name}': {counts}, above the max_failure_rate {self.errors.max_failure_rate}"
             )
+        logger.warning("selection '%s': %s; they are skipped", selection.name, counts)
+
+
+def _some_ids(group: Batch) -> str:
+    """Name a group's samples by their ids, the first five at most.
+
+    Args:
+        group: The samples.
+
+    Returns:
+        The text, e.g. ``"sample 12"`` or ``"one of the samples 12, 13"``.
+    """
+    ids = [str(i) for i in group.ids]
+    if len(ids) == 1:
+        return f"sample {ids[0]}"
+    return f"one of the samples {', '.join(ids[:5])}{', ...' if len(ids) > 5 else ''}"

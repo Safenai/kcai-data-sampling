@@ -239,8 +239,10 @@ def test_independent_selection_is_reproducible(series_parquet: Path, tmp_path: P
 def test_series_that_cannot_be_windowed_abort_above_the_failure_rate(series_parquet: Path, tmp_path: Path) -> None:
     """1 failed series out of 4 is above the default ``max_failure_rate``."""
     windows = {"mode": "independent", "window": 32, "n_windows": 2, "seed": 0}
+    config = _config(series_parquet, tmp_path, windows)
+    config["errors"] = {"timeseries": {"on_invalid_series": "silent_fail"}}
     with pytest.raises(RuntimeError, match="1/4 rows failed"):
-        _execute_config(_config(series_parquet, tmp_path, windows), tmp_path)
+        _execute_config(config, tmp_path)
 
 
 def test_batch_knobs_do_not_change_the_ledger_or_payloads(series_parquet: Path, tmp_path: Path) -> None:

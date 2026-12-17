@@ -14,9 +14,18 @@ import io
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 
 SUPPORTED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
+
+
+class UnsupportedImageFormatError(ValueError):
+    """A file that is in no image format Pillow reads."""
+
+
+def _is_image_name(path: str | Path) -> bool:
+    """Whether a file name has the extension of a format Pillow reads."""
+    return Image.registered_extensions().get(Path(path).suffix.lower()) in Image.OPEN
 
 
 def decode_image(path: str | Path) -> tuple[int, int, bytes]:
@@ -31,12 +40,18 @@ def decode_image(path: str | Path) -> tuple[int, int, bytes]:
         pixels become alpha 0; opaque sources get alpha 255).
 
     Raises:
+        UnsupportedImageFormatError: If the file is in no known image format.
+            One that has an image's extension is damaged instead.
         ValueError: If the file is not a decodable image.
     """
     try:
         with Image.open(path) as img:
             rgba = img.convert("RGBA")
             return rgba.height, rgba.width, rgba.tobytes()
+    except UnidentifiedImageError as exc:
+        if _is_image_name(path):
+            raise ValueError(f"cannot decode image {path}: {exc}") from exc
+        raise UnsupportedImageFormatError(f"unsupported image format {path}") from exc
     except Exception as exc:
         raise ValueError(f"cannot decode image {path}: {exc}") from exc
 

@@ -39,6 +39,9 @@ from tests.utils.configs import build_config
 
 LENGTHS = {"a": 20, "b": 7, "c": 3}
 
+#: Skip and count the series that cannot be windowed, instead of stopping.
+SKIP = {"on_invalid_series": "silent_fail"}
+
 
 def _write_series(path: Path, rows: dict[str, list] | None = None, id_name: str = "series_id") -> Path:
     """Write one series per row: ``values[t] = 100 * series_index + t``.
@@ -202,7 +205,7 @@ def test_window_ids_are_opaque_and_stable(tmp_path: Path) -> None:
     assert ids[0] == window_id("a", 0, 3)
     assert all(len(i) == 12 and "@" not in i for i in ids)
     by_key = dict(zip(_keys(consecutive), ids, strict=True))
-    independent = _batches(path, {"mode": "independent", "window": 4, "n_windows": 2, "seed": 0})
+    independent = _batches(path, {"mode": "independent", "window": 4, "n_windows": 2, "seed": 0}, errors=SKIP)
     assert _ids(independent) == [by_key[k] for k in _keys(independent)]
 
 
@@ -239,7 +242,7 @@ def test_series_with_a_null_t0_is_a_failure(tmp_path: Path) -> None:
     """A null ``t0`` cannot be placed on the clock: the series is skipped and counted."""
     path = _write_offsets(tmp_path / "s.parquet", [0, None, 50])
     loader = TimeSeriesParquetDataLoader(
-        "sensors", _loader_config(path, {"mode": "consecutive", "window": 4}, t0_column="offset")
+        "sensors", _loader_config(path, {"mode": "consecutive", "window": 4}, t0_column="offset"), errors=SKIP
     )
     (selection,) = loader.get_selections()
     selection.bootstrap(None)
@@ -252,11 +255,13 @@ def test_fail_fast_raises_on_a_null_t0(tmp_path: Path) -> None:
     path = _write_offsets(tmp_path / "s.parquet", [0, None, 50])
     with pytest.raises(ValueError, match="series 'b' has a null offset"):
         _batches(
-            path, {"mode": "consecutive", "window": 4}, t0_column="offset", errors={"on_decode_failure": "fail_fast"}
+            path, {"mode": "consecutive", "window": 4}, t0_column="offset", errors={"on_invalid_series": "fail_fast"}
         )
 
 
-@pytest.mark.parametrize(("t0_column", "match"), [("missing", "not in the dataset"), ("site", "integer step count")])
+@pytest.mark.parametrize(
+    ("t0_column", "match"), [("missing", "column 'missing' not found in"), ("site", "integer step count")]
+)
 def test_bad_t0_column_is_refused(tmp_path: Path, t0_column: str, match: str) -> None:
     """A ``t0_column`` that is absent or not an integer is refused."""
     with pytest.raises(ValueError, match=match):
@@ -267,9 +272,9 @@ def test_batch_size_never_changes_the_windows(tmp_path: Path) -> None:
     """Any ``load_batch_size`` yields the same windows in the same order."""
     path = _write_series(tmp_path / "s.parquet")
     windows = {"mode": "independent", "window": 3, "n_windows": 2, "seed": 0}
-    reference = _batches(path, windows, load_batch_size=1000)
+    reference = _batches(path, windows, load_batch_size=1000, errors=SKIP)
     for size in (1, 2, 5):
-        batches = _batches(path, windows, load_batch_size=size)
+        batches = _batches(path, windows, load_batch_size=size, errors=SKIP)
         assert _ids(batches) == _ids(reference)
         assert np.array_equal(np.concatenate([b.data for b in batches]), np.concatenate([b.data for b in reference]))
 
@@ -278,10 +283,10 @@ def test_independent_windows_are_seeded(tmp_path: Path) -> None:
     """N windows per series, same seed → same draw."""
     path = _write_series(tmp_path / "s.parquet")
     windows = {"mode": "independent", "window": 3, "n_windows": 2, "seed": 0}
-    keys = _keys(_batches(path, windows, errors={"on_decode_failure": "silent_fail"}))
-    assert keys == _keys(_batches(path, windows))
+    keys = _keys(_batches(path, windows, errors=SKIP))
+    assert keys == _keys(_batches(path, windows, errors=SKIP))
     assert [k[0] for k in keys] == ["a", "a", "b", "b", "c"][: len(keys)]
-    assert keys != _keys(_batches(path, {**windows, "seed": 1}))
+    assert keys != _keys(_batches(path, {**windows, "seed": 1}, errors=SKIP))
 
 
 def test_non_overlapping_draw_keeps_windows_apart() -> None:
@@ -304,7 +309,7 @@ def test_series_that_cannot_be_windowed_counts_as_a_failure(tmp_path: Path) -> N
     """``c`` (3 steps) cannot hold 2 distinct 3-step windows: skipped, counted."""
     path = _write_series(tmp_path / "s.parquet")
     loader = TimeSeriesParquetDataLoader(
-        "sensors", _loader_config(path, {"mode": "independent", "window": 3, "n_windows": 2})
+        "sensors", _loader_config(path, {"mode": "independent", "window": 3, "n_windows": 2}), errors=SKIP
     )
     (selection,) = loader.get_selections()
     selection.bootstrap(None)
@@ -317,7 +322,7 @@ def test_fail_fast_raises_on_a_bad_series(tmp_path: Path) -> None:
     """Under ``fail_fast`` the same series aborts the read."""
     path = _write_series(tmp_path / "s.parquet")
     with pytest.raises(ValueError, match="do not fit"):
-        _batches(path, {"mode": "independent", "window": 3, "n_windows": 2}, errors={"on_decode_failure": "fail_fast"})
+        _batches(path, {"mode": "independent", "window": 3, "n_windows": 2}, errors={"on_invalid_series": "fail_fast"})
 
 
 def test_multichannel_series(tmp_path: Path) -> None:
@@ -345,7 +350,7 @@ def test_series_without_a_selected_channel_is_a_failure(tmp_path: Path) -> None:
     rows = {"three": [[0.0, 1.0, 2.0]] * 4, "two": [[0.0, 1.0]] * 4}
     path = _write_series(tmp_path / "s.parquet", rows)
     loader = TimeSeriesParquetDataLoader(
-        "sensors", _loader_config(path, {"mode": "consecutive", "window": 2}, channels=[2])
+        "sensors", _loader_config(path, {"mode": "consecutive", "window": 2}, channels=[2]), errors=SKIP
     )
     (selection,) = loader.get_selections()
     selection.bootstrap(None)
@@ -366,7 +371,9 @@ def test_channel_count_must_not_change(tmp_path: Path) -> None:
     """A series with another channel count than the first is a failure."""
     rows = {"one": [[0.0, 1.0]] * 4, "two": [[0.0, 1.0, 2.0]] * 4}
     path = _write_series(tmp_path / "s.parquet", rows)
-    loader = TimeSeriesParquetDataLoader("sensors", _loader_config(path, {"mode": "consecutive", "window": 2}))
+    loader = TimeSeriesParquetDataLoader(
+        "sensors", _loader_config(path, {"mode": "consecutive", "window": 2}), errors=SKIP
+    )
     (selection,) = loader.get_selections()
     selection.bootstrap(None)
     assert _keys(list(selection)) == [("one", 0), ("one", 2)]
@@ -378,7 +385,9 @@ def test_null_series_is_a_failure(tmp_path: Path) -> None:
     table = pa.table({"series_id": ["a", "b"], "values": [[1.0, 2.0], None]})
     path = tmp_path / "s.parquet"
     pq.write_table(table, path)
-    loader = TimeSeriesParquetDataLoader("sensors", _loader_config(path, {"mode": "consecutive", "window": 2}))
+    loader = TimeSeriesParquetDataLoader(
+        "sensors", _loader_config(path, {"mode": "consecutive", "window": 2}), errors=SKIP
+    )
     (selection,) = loader.get_selections()
     selection.bootstrap(None)
     assert _keys(list(selection)) == [("a", 0)]

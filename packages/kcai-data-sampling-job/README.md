@@ -105,6 +105,48 @@ sample and each output is its own row — no intermediate stage, no
 transformation-of-a-transformation. Two transformations listed together produce
 two rows, not one row reached in two steps.
 
+### Errors
+
+By default, anything that fails stops the job. The error names what failed and
+the setting that skips it.
+
+Each setting takes `fail_fast` (stop the job) or `silent_fail` (skip what
+failed, count it, and go on). One left unset follows `errors.default`.
+
+| setting | what fails |
+|---|---|
+| `default` | any setting below that is not set; `fail_fast` unless you change it |
+| `images.on_decode_failure` | an image cannot be read: missing or damaged file, null value, wrong size |
+| `images.on_unsupported_format` | a file is in no image format that Pillow reads |
+| `images.on_transform_error` | a transformation fails on an image |
+| `timeseries.on_invalid_series` | a series cannot be cut into windows as asked |
+| `timeseries.on_transform_error` | a transformation fails on a window |
+| `tabular.on_missing_column` | a Parquet file lacks a needed column (image, values, id, `t0` or filter); the whole file is skipped |
+| `tabular.on_file_not_found` | a loader's `path` does not exist; the loader is skipped |
+
+`images` applies to the `parquet` loader, `timeseries` to the
+`timeseries_parquet` loader, and `tabular` to both.
+
+To go on when an image cannot be read, and stop on anything else:
+
+```yaml
+errors:
+  max_failure_rate: 0.02
+  images:
+    on_decode_failure: silent_fail
+```
+
+- **Limit.** `max_failure_rate` (0.05 by default) is the share of a selection
+  that may be skipped. It is checked at the end of each selection: above it, the
+  job stops. A sample counts once, even when several transformations fail on it.
+  The rows of a skipped file count; a skipped loader does not.
+- **Transformations.** A sample keeps its outputs from the transformations that
+  worked. When a batch fails, its samples are run again one by one, so the others
+  are not lost.
+- **All skipped.** A job where no loader finds its file stops.
+- **Per stage.** `operations.errors` takes the same settings. A key written there
+  wins over the same key under `errors`.
+
 ## Output
 
 **The ledger** is one row per generated sample, recording the lineage and the
@@ -217,13 +259,13 @@ order: the window is `(W, len(channels))`, so a transformation only ever sees
 the selected channels. Which channels form the sample is a choice of the data
 selection, not of the transformation; to transform two channels with different
 parameters, declare two loaders, one per channel. A series that lacks a listed
-channel counts as a failed row. A window's id is opaque,
+channel is a failed row. A window's id is opaque,
 a 12-hex hash of `(series, start, end)`: the same window has the same id in
 both modes. A batch is `(B, W, C)` float64 with axes `(time, channel)` and no
 value range. A series that cannot be windowed as asked (null values, a null
 `t0` with a `t0_column`, a different channel count, independent windows that
 do not fit) counts as a
-failed row under `errors`; a series shorter than one window simply yields
+failed row (see [Errors](#errors)); a series shorter than one window simply yields
 none.
 
 ```yaml

@@ -44,6 +44,7 @@ from typing import Annotated, Any, Literal, Self
 from kcai_data_sampling_core.api.dataloaders import DataLoader, DataSelection
 from kcai_data_sampling_core.api.selection import Batch
 from kcai_data_sampling_core.models.dataloaders import DataLoaderConfig
+from kcai_data_sampling_core.models.global_ import ErrorsConfig
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -51,7 +52,8 @@ import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing_extensions import override
 
-from kcai_data_sampling_job.dataloaders.api.parquet import DEFAULT_ERRORS, _match_wildcard_arrow
+from kcai_data_sampling_job.dataloaders.api.parquet import _match_wildcard_arrow
+from kcai_data_sampling_job.dataloaders.errors import add_skip_hint, files_to_skip
 from kcai_data_sampling_job.dataloaders.filters import build_filter_condition
 
 logger = logging.getLogger(__name__)
@@ -427,7 +429,7 @@ class TimeSeriesDataSelection(DataSelection):
             name: Selection name.
             config: The loader's resolved configuration.
             threads: Number of reader threads; the job sizes pyarrow's pool.
-            errors: Row error policy (``on_decode_failure``).
+            errors: The action per error key; a missing key is ``fail_fast``.
         """
         self.name = name
         self.dataset = name
@@ -435,22 +437,23 @@ class TimeSeriesDataSelection(DataSelection):
         self.windows = config.windows
         self.load_batch_size = config.load_batch_size
         self.threads = threads
-        self.errors = {**DEFAULT_ERRORS, **(errors or {})}
+        self.errors = {**ErrorsConfig().actions("timeseries"), **(errors or {})}
         self.filter_expr: Any = None
         self._parquet: pq.ParquetDataset | None = None
         self._lengths: list[int] = []
         self._channels: int | None = None
+        self._skipped_files: dict[str, int] = {}
         self._failures = 0
 
     @property
     def failures(self) -> int:
-        """Number of series skipped because they could not be windowed."""
+        """Number of series skipped: not windowable, or in a file without a needed column."""
         return self._failures
 
     @property
     def nb_samples(self) -> int:
         """Number of series in this selection (the failure-rate denominator)."""
-        return len(self._lengths)
+        return len(self._lengths) + sum(self._skipped_files.values())
 
     def _build_filter_expr(self) -> Any:
         """Build the pyarrow filter expression from ``filters`` (AND of all).
@@ -477,25 +480,57 @@ class TimeSeriesDataSelection(DataSelection):
         Args:
             columns_list: Ignored: every source column is carried to the
                 windows of its series.
+
+        Raises:
+            ValueError: If a file lacks a needed column, under ``fail_fast``.
         """
         del columns_list
         self.filter_expr = self._build_filter_expr()
         self._parquet = pq.ParquetDataset(self.config.path, filters=self.filter_expr)
-        self._check_key_columns(self._parquet.schema)
-        self._check_t0_column(self._parquet.schema)
-        if "n_steps" in self._parquet.schema.names:
-            lengths = self._parquet.read(["n_steps"]).column("n_steps").to_pylist()
-            self._lengths = [int(n or 0) for n in lengths]
-        else:
-            self._lengths = []
-            for file in self._parquet.files:
-                for batch in pq.ParquetFile(file).iter_batches(
-                    batch_size=ARROW_ROW_BATCH_SIZE,
-                    columns=[self.config.values_column],
-                    use_threads=self.threads > 1,
-                ):
-                    counts = pc.list_value_length(batch.column(0))
-                    self._lengths.extend(int(n or 0) for n in counts.to_pylist())
+        self._skipped_files = files_to_skip(
+            "timeseries_parquet", self._parquet.fragments, self._missing_columns, self.errors["on_missing_column"]
+        )
+        self._failures = sum(self._skipped_files.values())
+        self._lengths = []
+        for fragment in self._parquet.fragments:
+            if fragment.path in self._skipped_files:
+                continue
+            self._check_key_columns(fragment.physical_schema)
+            self._check_t0_column(fragment.physical_schema)
+            self._lengths.extend(self._series_lengths(fragment))
+
+    def _missing_columns(self, schema: pa.Schema) -> list[str]:
+        """The needed columns that a file lacks: filters, values, id and ``t0``.
+
+        Args:
+            schema: The file's schema.
+
+        Returns:
+            The missing column names.
+        """
+        needed = [item.column for item in self.config.filters or []]
+        needed += [c for c in (self.config.values_column, self.config.id_column, self.config.t0_column) if c]
+        return [c for c in dict.fromkeys(needed) if c not in schema.names]
+
+    def _series_lengths(self, fragment: Any) -> list[int]:
+        """Read the length of each series of one file.
+
+        Args:
+            fragment: The file, as a pyarrow fragment.
+
+        Returns:
+            The lengths: the ``n_steps`` column of the filtered rows when the
+            file has it, else the size of every row's values.
+        """
+        if "n_steps" in fragment.physical_schema.names:
+            lengths = fragment.to_table(columns=["n_steps"], filter=self.filter_expr, use_threads=self.threads > 1)
+            return [int(n or 0) for n in lengths.column("n_steps").to_pylist()]
+        counts: list[int] = []
+        for batch in pq.ParquetFile(fragment.path).iter_batches(
+            batch_size=ARROW_ROW_BATCH_SIZE, columns=[self.config.values_column], use_threads=self.threads > 1
+        ):
+            counts.extend(int(n or 0) for n in pc.list_value_length(batch.column(0)).to_pylist())
+        return counts
 
     def _check_key_columns(self, schema: pa.Schema) -> None:
         """Refuse a dataset column that a key column written by the loader would overwrite.
@@ -523,16 +558,14 @@ class TimeSeriesDataSelection(DataSelection):
         """Check that ``t0_column``, when set, is an integer column.
 
         Args:
-            schema: The dataset schema.
+            schema: The schema of a file that has the column.
 
         Raises:
-            ValueError: If the column is missing or of another type.
+            ValueError: If the column is of another type.
         """
         name = self.config.t0_column
         if name is None:
             return
-        if name not in schema.names:
-            raise ValueError(f"timeseries_parquet: t0_column {name!r} is not in the dataset")
         kind = schema.field(name).type
         if not pa.types.is_integer(kind):
             raise ValueError(f"timeseries_parquet: t0_column {name!r} must be an integer step count, got {kind}")
@@ -553,15 +586,20 @@ class TimeSeriesDataSelection(DataSelection):
             total = sum(len(range(0, n - window + 1, stride)) for n in self._lengths)
         return -(-total // self.load_batch_size)
 
-    def _fail_row(self) -> None:
+    def _fail_row(self, error: ValueError) -> None:
         """Count a series that could not be windowed; raise under ``fail_fast``.
 
+        Args:
+            error: Why the series cannot be windowed.
+
         Raises:
-            Exception: Re-raises the active exception under ``fail_fast``.
+            ValueError: ``error`` itself, under ``fail_fast``.
         """
         self._failures += 1
-        if self.errors["on_decode_failure"] == "fail_fast":
-            raise
+        if self.errors["on_invalid_series"] == "fail_fast":
+            add_skip_hint(error, "such series", "errors.timeseries.on_invalid_series")
+            raise error
+        logger.info("%s: series skipped: %s", self.name, error)
 
     def _cut(
         self, series_id: str, values: pa.Array | pa.ChunkedArray, index: int, source: pa.Table, t0: int | None
@@ -595,8 +633,8 @@ class TimeSeriesDataSelection(DataSelection):
             )
             if self._channels is not None and data.shape[2] != self._channels:
                 raise ValueError(f"series {series_id!r} has {data.shape[2]} channels, expected {self._channels}")
-        except ValueError:
-            self._fail_row()
+        except ValueError as error:
+            self._fail_row(error)
             return None
         self._channels = data.shape[2]
         return (data, columns, ids) if ids else None
@@ -680,6 +718,9 @@ class TimeSeriesDataSelection(DataSelection):
         pending_columns: list[pa.Table] = []
         row_offset = 0
         for file in self._parquet.files:
+            if file in self._skipped_files:
+                row_offset += self._skipped_files[file]
+                continue
             for record in pq.ParquetFile(file).iter_batches(
                 batch_size=ARROW_ROW_BATCH_SIZE, use_threads=self.threads > 1
             ):
@@ -764,10 +805,12 @@ class TimeSeriesParquetDataLoader(DataLoader):
 
     Attributes:
         type: Loader type identifier.
+        errors_section: The ``errors`` section that applies to its samples.
         Config: The plugin's own config schema, resolved at config load.
     """
 
     type: str = "timeseries_parquet"
+    errors_section: str = "timeseries"
     Config = TimeSeriesLoaderConfig
 
     def __init__(
@@ -782,7 +825,7 @@ class TimeSeriesParquetDataLoader(DataLoader):
         Args:
             name: Unique loader name.
             config: The plugin's resolved loader configuration.
-            errors: Row error policy override.
+            errors: The action per error key; a missing key is ``fail_fast``.
             threads: Number of reader threads; the job sizes pyarrow's pool.
         """
         self.name = name

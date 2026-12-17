@@ -18,6 +18,7 @@ from kcai_data_sampling_core.models.global_ import (
     ImageErrorsConfig,
     StorageConfig,
     TabularErrorsConfig,
+    TimeSeriesErrorsConfig,
 )
 from kcai_data_sampling_core.models.interfaces import SamplingInterfaceConfig
 from kcai_data_sampling_core.models.models import ModelRefConfig, ModelsConfig
@@ -41,6 +42,7 @@ __all__ = [
     "StorageConfig",
     "SweepConfig",
     "TabularErrorsConfig",
+    "TimeSeriesErrorsConfig",
     "TransformConfig",
     "TransformationConfig",
 ]

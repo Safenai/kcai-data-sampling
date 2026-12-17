@@ -17,11 +17,13 @@ import re
 from typing import Any
 
 from kcai_data_sampling_core.models.config import JobConfig
+from kcai_data_sampling_core.models.global_ import ErrorsConfig
 from kcai_data_sampling_core.utils.registry import PluginLoadedRegistry, get_transformations_registry, load_model_source
 import pyarrow as pa
 from pydantic import ValidationError
 import yaml
 
+from kcai_data_sampling_job.dataloaders.errors import errors_section
 from kcai_data_sampling_job.job import SamplingJob
 from kcai_data_sampling_job.utils.shared import merge_errors
 
@@ -170,24 +172,17 @@ def _reading_threads(threads: int) -> Iterator[None]:
         pa.set_cpu_count(previous)
 
 
-def _build_images_error_dict(validated: JobConfig) -> dict[str, str] | None:
-    """Extract the image error policy used by the loaders.
+def _warn_unused_errors(errors: ErrorsConfig, sections: set[str]) -> None:
+    """Warn about an ``errors`` section that no loader of the job uses.
 
     Args:
-        validated: The validated job configuration.
-
-    Returns:
-        A dict with the two image error keys, or ``None`` for the loader
-        defaults.
+        errors: The merged error policy.
+        sections: The sections the loaders use.
     """
-    merged = merge_errors(validated.errors, validated.operations.errors)
-    if merged.images is None:
-        return None
-    images = merged.images
-    return {
-        "on_decode_failure": images.on_decode_failure,
-        "on_unsupported_format": images.on_unsupported_format,
-    }
+    for section, data in (("images", "images"), ("timeseries", "time series")):
+        if getattr(errors, section) is not None and section not in sections:
+            used = " and ".join(f"errors.{name}" for name in sorted(sections))
+            logger.warning("errors.%s has no effect: no loader reads %s. This job uses %s.", section, data, used)
 
 
 def _build_writers(
@@ -478,7 +473,7 @@ def run(config: dict[str, Any]) -> dict[str, int]:
     if compute["log_level"]:
         logging.basicConfig(level=getattr(logging, compute["log_level"].upper()))
 
-    images_errors = _build_images_error_dict(validated)
+    errors = merge_errors(validated.errors, validated.operations.errors)
 
     dataloaders: dict[str, Any] = {}
     for raw_loader_cfg in validated.dataloaders.loaders:
@@ -489,9 +484,10 @@ def run(config: dict[str, Any]) -> dict[str, int]:
         dataloaders[loader_cfg.name] = loader_cls(
             name=loader_cfg.name,
             config=loader_cfg,
-            errors=images_errors,
+            errors=errors.actions(errors_section(loader_cls)),
             threads=compute["threads"],
         )
+    _warn_unused_errors(errors, {errors_section(loader) for loader in dataloaders.values()})
 
     payload_writer, ledger_writer = _build_writers(validated, outputs_registry)
     models = _build_models(validated, compute["device"])
@@ -502,7 +498,7 @@ def run(config: dict[str, Any]) -> dict[str, int]:
         transformations=transformations,
         payload_writer=payload_writer,
         ledger_writer=ledger_writer,
-        errors=merge_errors(validated.errors, validated.operations.errors),
+        errors=errors,
         progress_bar=compute["progress_bar"],
         transform_batch_size=validated.operations.transform_batch_size,
         include_columns=validated.operations.outputs.include,
