@@ -219,18 +219,19 @@ def _clean(value: float) -> float:
 def _coerce_to_field(value: float, annotation: Any) -> Any:
     """Cast an expanded value to the swept field's type.
 
-    A union like ``float | SweepConfig`` that also accepts ``int`` receives an
-    ``int`` (integer params swept via ``step``); float params keep their float.
+    A field that takes integers only receives an ``int``, without the decimals.
+    One that takes both keeps the value, as an ``int`` when it is whole: some
+    parameters typed ``float | int`` are counts. A float field keeps its float.
 
     Args:
         value: The expanded value.
         annotation: The swept field's type annotation.
 
     Returns:
-        The value cast to ``int`` when the field accepts it, else as-is.
+        The value in the type that the field takes.
     """
     args = typing.get_args(annotation)
-    if int in args:
+    if int in args and (float not in args or value == int(value)):
         return int(value)
     return value
 

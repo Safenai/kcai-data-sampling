@@ -134,7 +134,13 @@ def test_sweep_bounds_reports_the_interval() -> None:
     assert sweep.bounds == (2.0, 5.0)
 
 
-def test_coerce_to_field_casts_integers_for_int_accepting_fields() -> None:
-    """A union accepting ``int`` receives an int; a float-only field does not."""
-    assert _coerce_to_field(2.9, int | float) == 2
-    assert _coerce_to_field(2.9, float) == 2.9
+@pytest.mark.parametrize(
+    ("annotation", "value", "expected"),
+    [(int | SweepConfig, 2.9, 2), (float | SweepConfig, 2.0, 2.0)]
+    + [(float | int | SweepConfig, 2.9, 2.9), (float | int | SweepConfig, 2.0, 2)],
+    ids=["integers only", "floats only", "both, with decimals", "both, whole"],
+)
+def test_coerce_to_field_drops_decimals_for_integer_fields_only(annotation, value: float, expected: float) -> None:
+    """A field that also takes floats keeps the decimals of a swept value."""
+    coerced = _coerce_to_field(value, annotation)
+    assert (type(coerced), coerced) == (type(expected), expected)
