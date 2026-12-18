@@ -37,7 +37,7 @@ Install individual packages based on your needs:
 - [Home](https://safenai.github.io/kcai-data-sampling/) — project overview
 - [Quick Start](docs/quickstart.md) — install, fetch sample data, run the procedural example, read its output.
 - Examples — three notebooks: the [image walkthrough](examples/notebooks/image-walkthrough.ipynb) (procedural, LaMa, FGSM on comma10k frames), the [time-series walkthrough](examples/notebooks/timeseries-walkthrough.ipynb) (windows, transformations, forecasting and anomaly detection on ETT), and [continuity between time-series windows](examples/notebooks/timeseries-continuity.ipynb) (when windows transformed separately still agree: `window_consistent`, `clock: series`).
-- [Terminology](docs/terminology.md) — vocabulary used across code and configs (transformation, families, regimes, annotation states).
+- [Terminology](docs/terminology.md) — vocabulary used across code and configs (transformation, families, regimes, annotation states, time-series windows, properties and requirements).
 - [Usages](docs/usages.md) — user scenarios (robustness testing, controlled context, composite) and benefits.
 - [Benchmark](docs/benchmark/albumentations.md) — albumentations through our package vs. direct.
 - [Release Notes](RELEASE.md)
