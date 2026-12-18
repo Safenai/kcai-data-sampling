@@ -120,8 +120,6 @@ class LevelShiftTransformationConfig(TransformationConfig):
     """Configuration of the ``level_shift`` transformation.
 
     The offset applies to the whole window: there is no position parameter.
-    A break at a given step will come from a ``support`` common to all
-    transformations.
 
     Attributes:
         offset: Change of level, in the units of the signal, any sign, or a

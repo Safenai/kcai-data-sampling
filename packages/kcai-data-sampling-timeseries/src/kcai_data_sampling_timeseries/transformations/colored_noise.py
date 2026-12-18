@@ -53,7 +53,7 @@ def colored_noise(
     Unlike ``jitter``, the noise is correlated in time: with ``exponent`` 1
     (pink) or 2 (brown), slow wanderings dominate, like a drifting sensor.
     Each window and channel draws its own noise, rescaled to exactly ``sigma``
-    over the window. The support is **global**: the noise at one step depends
+    over the window. The dependence is **global**: the noise at one step depends
     on the draw of the whole window.
 
     Args:

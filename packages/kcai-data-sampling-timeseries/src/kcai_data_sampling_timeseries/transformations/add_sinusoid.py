@@ -24,7 +24,7 @@ def add_sinusoid(
     is relative to the window's first step and two overlapping windows get the
     sinusoid at different phases on the steps they share. With the windows'
     positions on a series clock, they get the same value on every step they
-    share. The support is **pointwise**: the added value at a step depends on
+    share. The dependence is **pointwise**: the added value at a step depends on
     that step's position only.
 
     Args:
