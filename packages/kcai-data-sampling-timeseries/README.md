@@ -1,14 +1,19 @@
 # kcai-data-sampling-timeseries
 
 The **procedural** time-series slot of kcai data-sampling: transformations whose
-output is computed from the input window alone. No model enters the
-computation, so nothing here needs a framework and nothing here needs a GPU.
+output is computed from the input window alone (and, with `clock: series`, from
+its position in its series). No model enters the computation, so nothing here
+needs a framework and nothing here needs a GPU.
 
 The sample is a **window**: `W` consecutive steps of a series over `C`
 channels. These methods work in memory on a `(B, W, C)` floating-point stack,
 where `B` is the batch and axis 1 is time. They return a batch of the same
 shape and dtype — the sample space never changes, so the difference between a
 source window and its output stays defined and can be computed downstream.
+
+The vocabulary used below (window, key, series clock, window consistency,
+property, requirement) is defined on the
+[terminology page](https://safenai.github.io/kcai-data-sampling/terminology.html#time-series-the-sample-is-a-window).
 
 Its only dependencies are numpy and the core contracts. It deliberately ships no
 input/output plugins: cutting series into windows and writing the outputs are
@@ -24,32 +29,31 @@ adjacent or overlapping windows, transformed separately, stay continuous with
 each other.
 
 - `low_pass` — keep the frequencies at or below `cutoff`, zero the others (ideal
-  FFT filter along time). Deterministic, not reversible. Global support: the
+  FFT filter along time). Deterministic, not reversible. Global dependence: the
   output at one step depends on the whole window. Not window-consistent.
 - `add_sinusoid` — add `amplitude * sin(2π * frequency * t + phase)` to every
   channel, `t` counted from the window's first step. Deterministic, not
-  reversible. Pointwise support. Not window-consistent: the phase restarts at
+  reversible. Pointwise dependence. Not window-consistent: the phase restarts at
   each window. With `clock: series`, `t` counts on the series
   clock instead (see below), and it is window-consistent.
 - `jitter` — add independent Gaussian noise of standard deviation `sigma`
   (signal units) to every step and channel. Stochastic: requires a `seed`;
   each window draws from its own generator, seeded by the seed, its parent id
   and the parameters, so its output never depends on the batch. Not
-  reversible. Pointwise support. Not window-consistent: two overlapping
+  reversible. Pointwise dependence. Not window-consistent: two overlapping
   windows draw different noise on the steps they share. With `clock: series`,
   the noise is drawn by position on the series clock, per series (see below),
   and it is window-consistent.
 - `drift` — add a linear ramp `slope * t` to every channel, `t` counted from
   the window's first step, so the first step is unchanged; `slope` is per step,
-  in signal units, any sign. Deterministic, not reversible. Pointwise support.
+  in signal units, any sign. Deterministic, not reversible. Pointwise dependence.
   Not window-consistent: the ramp restarts at each window. With
   `clock: series`, `t` counts on the series clock instead (see below), and it
   is window-consistent.
 - `level_shift` — add `offset` to every step and every channel: the whole
   window moves (a sensor or calibration bias). No position parameter: like
-  every transformation here, it acts on the whole sample; a break at a given
-  step will come from a `support` common to all transformations.
-  Deterministic, not reversible. Pointwise support. Window-consistent.
+  every transformation here, it acts on the whole window. Deterministic, not
+  reversible. Pointwise dependence. Window-consistent.
 - Four **time-series noises**, correlated in time unlike `jitter`. Each is
   stochastic (requires a `seed`, one generator per window), not reversible,
   and takes a `mode`: `additive` (`x + n`, default, noise in signal units) or
@@ -58,15 +62,15 @@ each other.
   window-consistent, except `impulse_noise` with `clock: series`.
   - `colored_noise` — noise whose power spectrum falls as `1/f^exponent`
     (`exponent` 0 white, 1 pink, 2 brown), rescaled to standard deviation
-    `sigma` over each window. Global support.
+    `sigma` over each window. Global dependence.
   - `ou_noise` — Ornstein-Uhlenbeck: a mean-reverting random walk of
     stationary deviation `sigma`, pulled back at rate `theta` per step
-    (correlated over about `1 / theta` steps). Causal support.
+    (correlated over about `1 / theta` steps). Causal dependence.
   - `garch_noise` — GARCH(1,1): volatility that clusters in time,
     unconditional deviation `sigma`, shock weight `alpha`, persistence `beta`,
-    `alpha + beta < 1`. Causal support.
+    `alpha + beta < 1`. Causal dependence.
   - `impulse_noise` — isolated spikes ("salt and pepper"): each step is hit
-    with probability `rate` by `±amplitude`. Pointwise support. With
+    with probability `rate` by `±amplitude`. Pointwise dependence. With
     `clock: series`, the spikes are drawn by position on the series clock,
     per series (see below), and it is window-consistent.
 - `TimeSeriesBatch` — a `Batch` specialization for windows: axes
@@ -96,7 +100,7 @@ sampled at `fs` Hz, `f` Hz is `f / fs` cycles per step: 5 Hz at 100 Hz is
 with `phase: 0` is zero at every step: pick a frequency below Nyquist, or a
 non-zero phase.
 
-`low_pass` has **global support**: every output step depends on the whole
+`low_pass` has **global dependence**: every output step depends on the whole
 window, so shifting where the window is cut changes the result even when the
 underlying series is unchanged.
 
@@ -279,8 +283,9 @@ transformer operator would, with two use cases:
   a forecaster's error grows (`examples/config/ett-forecasting.yaml`);
 - **anomaly detection**: harmless variability (`jitter`, `low_pass`, and the
   `colored_noise`, `ou_noise` and `garch_noise` noises swept from mild to
-  strong) and injected faults (`drift` for cooling degradation, `add_sinusoid`
-  for cooling cycling, `impulse_noise` for acquisition glitches) measure a
+  strong) and injected faults (`drift` for cooling degradation, `level_shift`
+  for a calibration offset, `add_sinusoid` for cooling cycling,
+  `impulse_noise` for acquisition glitches) measure a
   detector's false alarms, how much variability it tolerates and the smallest
   fault it catches (`examples/config/ett-anomaly.yaml`). The label of each generated window is
   read from the ledger.
@@ -292,13 +297,18 @@ uv run kcai-data-sampling process -p examples/config/ett-forecasting.yaml
 ```
 
 `examples/notebooks/timeseries-walkthrough.ipynb` is the same demo as a
-tutorial. It cuts the windows with the loader and relates them through their
-keys, shows what `low_pass`, `add_sinusoid` and `jitter` do exactly (spectra,
+tutorial. It cuts the windows with the loader, shows what `low_pass`,
+`add_sinusoid` and `jitter` do exactly (spectra,
 seed guarantees), sweeps the parameters itself, evaluates simple stand-in
 models from `examples/notebooks/helpers/ett_models.py`, then runs the three
 ETT configs, checks that the pipeline writes the same windows and replays a
 ledger row bit for bit (it needs scikit-learn and matplotlib, which are not
 workspace dependencies).
+
+`examples/notebooks/timeseries-continuity.ipynb` is about continuity between
+windows: why windows transformed separately can disagree, how to check that
+they agree, what each transformation declares, and how `clock: series` makes
+them agree.
 
 ETT is licensed CC BY-ND 4.0: the data is downloaded by the script, never
 shipped, and the generated windows (payloads, ledgers) are never committed.
@@ -311,6 +321,7 @@ The notebook shows plots and summary tables of them, not the data itself.
   "is the machine running?" answerable and destroys a high-frequency fault.
 - **The window is the sample.** Each window is transformed on its own. With
   overlapping windows, a step shared by two windows can get two different
-  outputs, one per window.
+  outputs, one per window, unless the transformation is window-consistent
+  (see [Requiring window consistency](#requiring-window-consistency)).
 - **Floating point only.** Integer input is refused rather than silently
   truncated on the way back.
