@@ -112,8 +112,20 @@ uv sync --all-extras
 
 ## Quick start (CLI)
 
+The example configs and the scripts that fetch their sample data are in the
+repository: run these from a clone, at its root. On images (ten comma10k
+frames):
+
 ```bash
+python scripts/fetch_comma10k_sample.py
 kcai-data-sampling process -p examples/config/walkthrough-procedural.yaml
+```
+
+On time series (ETT, two power transformers):
+
+```bash
+python scripts/fetch_ett_sample.py
+kcai-data-sampling process -p examples/config/ett-procedural.yaml
 ```
 
 Available subcommands: `version`, `list`, `process`. `process` requires the

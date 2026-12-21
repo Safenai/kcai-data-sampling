@@ -301,6 +301,18 @@ uv run kcai-data-sampling process -p examples/config/ett-anomaly.yaml
 uv run kcai-data-sampling process -p examples/config/ett-forecasting.yaml
 ```
 
+The repository ships six configs on ETT, all on the oil temperature cut into
+one-week windows:
+
+| Config | What it generates | Outputs |
+| --- | --- | --- |
+| `ett-procedural.yaml` | `low_pass` at three cutoffs, a 6-hour `add_sinusoid`, `jitter`; a window every half week | 2,060 |
+| `ett-noises.yaml` | the four time-series noises, `colored_noise`, `ou_noise`, `garch_noise`, `impulse_noise` | 5,752 |
+| `ett-forecasting.yaml` | degraded histories: `jitter` and `low_pass`, swept | 11,504 |
+| `ett-anomaly.yaml` | harmless variability and faults, swept | 60,396 |
+| `ett-continuity-refused.yaml` | nothing: refused at load, see [Try it from the terminal](#try-it-from-the-terminal) | — |
+| `ett-continuity-accepted.yaml` | the same, fixed: `clock: series` on `drift` and `jitter` | 4,314 |
+
 `examples/notebooks/timeseries-walkthrough.ipynb` is the same demo as a
 tutorial. It cuts the windows with the loader, shows what `low_pass`,
 `add_sinusoid` and `jitter` do exactly (spectra,
