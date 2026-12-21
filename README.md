@@ -6,6 +6,37 @@
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://docs.astral.sh/uv/)
 [![Nox](https://img.shields.io/badge/%F0%9F%A6%8A-Nox-D85E00.svg)](https://nox.thea.codes/en/stable/)
 
+## What is KCAI Sampling?
+
+**KCAI Data-Sampling** is an open-source Python library that helps you
+**create and control the data your models are trained and evaluated on**.
+Whether you're testing model robustness, building contextual validation sets,
+or stress-testing against adversarial inputs, it lets you generate targeted
+variants of a real dataset (procedural transforms, generative completions,
+adversarial samples) and keep a reproducible record of how each was
+produced.
+
+Think of it as a **controlled data generator** — every sample comes with its
+recipe, so experiments can be reproduced, compared, and audited.
+
+## Why use it
+
+- **Configuration-driven data selection**: Run transformations on specific data
+  selections via a configuration (no need to write ad-hoc scripts per experiment).
+- **Reproducible recipes**: Every run produces a recipe in the output, making
+  experiments traceable and reproducible.
+- **Three composable families**: Procedural, generative, and adversarial
+  transformations are all supported in a single tool, enabling complex data
+  science scenarios that combine two or more transformation families.
+- **Unified workflow**: Switch between robustness testing and
+  controlled-context generation without changing tools.
+- **Extensible plugin model**: New transformation families/packages can be
+  integrated without redesigning the orchestration/config model. The system
+  supports input and output plugins, allowing custom data sources and
+  destinations to be added.
+- **Contract-driven outputs**: Standardized outputs make it easier to compare
+  results across transformation families and runs.
+
 ## Available on PyPI
 
 Install individual packages based on your needs. Each name links to the package's page: its README and API reference.
@@ -44,37 +75,6 @@ Install individual packages based on your needs. Each name links to the package'
 - [Release Notes](RELEASE.md)
 - [Developer Guide](docs/developer.md) — developer notes; see also [Packaging Tests](docs/packaging-tests.md).
 - Packages — one page per package, its README and API reference, linked from the [table above](#available-on-pypi).
-
-## What is KCAI Sampling?
-
-**KCAI Data-Sampling** is an open-source Python library that helps you
-**create and control the data your models are trained and evaluated on**.
-Whether you're testing model robustness, building contextual validation sets,
-or stress-testing against adversarial inputs, it lets you generate targeted
-variants of a real dataset (procedural transforms, generative completions,
-adversarial samples) and keep a reproducible record of how each was
-produced.
-
-Think of it as a **controlled data generator** — every sample comes with its
-recipe, so experiments can be reproduced, compared, and audited.
-
-## Why use it
-
-- **Configuration-driven data selection**: Run transformations on specific data
-  selections via a configuration (no need to write ad-hoc scripts per experiment).
-- **Reproducible recipes**: Every run produces a recipe in the output, making
-  experiments traceable and reproducible.
-- **Three composable families**: Procedural, generative, and adversarial
-  transformations are all supported in a single tool, enabling complex data
-  science scenarios that combine two or more transformation families.
-- **Unified workflow**: Switch between robustness testing and
-  controlled-context generation without changing tools.
-- **Extensible plugin model**: New transformation families/packages can be
-  integrated without redesigning the orchestration/config model. The system
-  supports input and output plugins, allowing custom data sources and
-  destinations to be added.
-- **Contract-driven outputs**: Standardized outputs make it easier to compare
-  results across transformation families and runs.
 
 ## Installation
 

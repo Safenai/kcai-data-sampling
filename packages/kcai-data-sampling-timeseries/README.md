@@ -19,6 +19,36 @@ Its only dependencies are numpy and the core contracts. It deliberately ships no
 input/output plugins: cutting series into windows and writing the outputs are
 handled by the job package.
 
+## Install
+
+The distribution is published on PyPI and can be installed on its own for
+library use:
+
+```bash
+pip install kcai-data-sampling-timeseries
+```
+
+The umbrella exposes the same package as an extra. Add `[job]` when running the
+YAML pipeline, because window loading and writing live there:
+
+```bash
+pip install "kcai-data-sampling[job,timeseries]"
+```
+
+The sample data, configs and notebooks stay in the
+[repository](https://github.com/Safenai/kcai-data-sampling); after cloning it:
+
+```bash
+python scripts/fetch_ett_sample.py
+kcai-data-sampling process -p examples/config/ett-procedural.yaml
+```
+
+Cutting series into windows (the `timeseries_parquet` loader) and writing the
+`.npy` outputs belong to `kcai-data-sampling-job`: its
+[time-series section](https://safenai.github.io/kcai-data-sampling/packages/kcai-data-sampling-job.html#time-series) describes
+the loader configuration (`windows`, `channels`, `t0_column`), the key columns
+and the time-series error settings.
+
 ## What it ships today
 
 Every method declares one **property**, recorded on each ledger row
@@ -104,36 +134,6 @@ non-zero phase.
 window, so shifting where the window is cut changes the result even when the
 underlying series is unchanged.
 
-## Install
-
-The distribution is published on PyPI and can be installed on its own for
-library use:
-
-```bash
-pip install kcai-data-sampling-timeseries
-```
-
-The umbrella exposes the same package as an extra. Add `[job]` when running the
-YAML pipeline, because window loading and writing live there:
-
-```bash
-pip install "kcai-data-sampling[job,timeseries]"
-```
-
-The sample data, configs and notebooks stay in the
-[repository](https://github.com/Safenai/kcai-data-sampling); after cloning it:
-
-```bash
-python scripts/fetch_ett_sample.py
-kcai-data-sampling process -p examples/config/ett-procedural.yaml
-```
-
-Cutting series into windows (the `timeseries_parquet` loader) and writing the
-`.npy` outputs belong to `kcai-data-sampling-job`: its
-[time-series section](https://safenai.github.io/kcai-data-sampling/packages/kcai-data-sampling-job.html#time-series) describes
-the loader configuration (`windows`, `channels`, `t0_column`), the key columns
-and the time-series error settings.
-
 ## Example
 
 ```yaml
@@ -158,7 +158,41 @@ operations:
 Listed transformations are applied **independently** to the same source window,
 not chained.
 
-### Requiring window consistency
+## The series clock (`clock: series`)
+
+By default (`clock: window`), `drift` and `add_sinusoid` count `t` from each
+window's first step: a fault that starts with every sample. With
+`clock: series`, `t` is the step on the **series clock**,
+`t0_series + start_window + position in the window`, counted from the
+reference the `t0_column` gives (`t0_series` is 0 for every series when the
+loader has no `t0_column`: each series then starts at 0). Two windows that
+share steps then get the same values there, and series that record at the
+same time get the same drift or phase at the same moment.
+
+`jitter` and `impulse_noise` take the same parameter. By default each window
+draws its own noise. With `clock: series`, the noise of a step is read at its
+position on the series clock from a counter-based generator (numpy's
+`Philox`), keyed by the `seed`, the window's `series_id`, the channel and the
+parameters: two windows of one series get the same noise on the steps they
+share, while two series, or two channels, get independent noise, even at the
+same moment. The channel is its index in the series (the loader's
+`source_channels` column), so its noise is the same whichever other channels
+are selected.
+
+```yaml
+    - name: slow_drift
+      type: drift
+      slope: 0.0001
+      clock: series
+```
+
+On the series clock, the ramp grows over the whole recording, not over one
+window: pick the slope for the length of the series (17,000 hourly steps at
+`0.0001` add 1.7). The series clock needs each window's position (and, for the
+noises, its `series_id`), which the `timeseries_parquet` loader provides;
+`apply` on bare windows refuses `clock: series`.
+
+## Requiring window consistency
 
 When windows transformed separately must stay continuous with each other (to
 stitch them back into a series, or to feed consecutive windows to a
@@ -195,7 +229,7 @@ window-consistent today, so its line has no suggestion.
 See the core package, [Required properties](https://safenai.github.io/kcai-data-sampling/packages/kcai-data-sampling-core.html#required-properties),
 for how requirements are checked.
 
-#### Try it from the terminal
+### Try it from the terminal
 
 Two shipped configs, on the ETT sample (`python scripts/fetch_ett_sample.py`
 first), run from the repository root. The first requires window consistency
@@ -242,40 +276,6 @@ The requirement itself is checked too. Each of these changes to
 Without `requires`, nothing is checked: `ett-continuity-refused.yaml` without
 its `requires` block runs, and the ledger records `{"window_consistent":
 false}` for `drift`, `jitter` and `low_pass`.
-
-### The series clock (`clock: series`)
-
-By default (`clock: window`), `drift` and `add_sinusoid` count `t` from each
-window's first step: a fault that starts with every sample. With
-`clock: series`, `t` is the step on the **series clock**,
-`t0_series + start_window + position in the window`, counted from the
-reference the `t0_column` gives (`t0_series` is 0 for every series when the
-loader has no `t0_column`: each series then starts at 0). Two windows that
-share steps then get the same values there, and series that record at the
-same time get the same drift or phase at the same moment.
-
-`jitter` and `impulse_noise` take the same parameter. By default each window
-draws its own noise. With `clock: series`, the noise of a step is read at its
-position on the series clock from a counter-based generator (numpy's
-`Philox`), keyed by the `seed`, the window's `series_id`, the channel and the
-parameters: two windows of one series get the same noise on the steps they
-share, while two series, or two channels, get independent noise, even at the
-same moment. The channel is its index in the series (the loader's
-`source_channels` column), so its noise is the same whichever other channels
-are selected.
-
-```yaml
-    - name: slow_drift
-      type: drift
-      slope: 0.0001
-      clock: series
-```
-
-On the series clock, the ramp grows over the whole recording, not over one
-window: pick the slope for the length of the series (17,000 hourly steps at
-`0.0001` add 1.7). The series clock needs each window's position (and, for the
-noises, its `series_id`), which the `timeseries_parquet` loader provides;
-`apply` on bare windows refuses `clock: series`.
 
 ## Demo on real data (ETT)
 
