@@ -8,17 +8,18 @@
 
 ## Available on PyPI
 
-Install individual packages based on your needs:
+Install individual packages based on your needs. Each name links to the package's page: its README and API reference.
 
 | Package | Description | PyPI |
 |---------|-------------|------|
-| **kcai-data-sampling-core** | Transformation interface, configuration models, registries and runner | [![][pypi-core-badge]](https://pypi.org/project/kcai-data-sampling-core/) |
-| **kcai-data-sampling-images** | Procedural family: model-free image transformations | [![][pypi-images-badge]](https://pypi.org/project/kcai-data-sampling-images/) |
-| **kcai-data-sampling-albumentation** | Curated image-robustness catalogue (albumentations) | [![][pypi-albumentation-badge]](https://pypi.org/project/kcai-data-sampling-albumentation/) |
-| **kcai-data-sampling-lama** | Generative inpainting (LaMa) transformation and tool-model plugin | [![][pypi-lama-badge]](https://pypi.org/project/kcai-data-sampling-lama/) |
-| **kcai-data-sampling-fgsm** | Adversarial (FGSM) transformation and target-model support | [![][pypi-fgsm-badge]](https://pypi.org/project/kcai-data-sampling-fgsm/) |
-| **kcai-data-sampling-job** | Pipeline orchestration and IO plugins | [![][pypi-job-badge]](https://pypi.org/project/kcai-data-sampling-job/) |
-| **kcai-data-sampling-timeseries** | No-model time-series transformations and window batches | [![][pypi-timeseries-badge]](https://pypi.org/project/kcai-data-sampling-timeseries/) |
+| [**kcai-data-sampling**](https://safenai.github.io/kcai-data-sampling/packages/kcai-data-sampling.html) | Command-line interface (`version`, `list`, `process`), and one extra per member package | [![][pypi-cli-badge]](https://pypi.org/project/kcai-data-sampling/) |
+| [**kcai-data-sampling-core**](https://safenai.github.io/kcai-data-sampling/packages/kcai-data-sampling-core.html) | Transformation interface, configuration models, registries and runner | [![][pypi-core-badge]](https://pypi.org/project/kcai-data-sampling-core/) |
+| [**kcai-data-sampling-images**](https://safenai.github.io/kcai-data-sampling/packages/kcai-data-sampling-images.html) | Procedural family: model-free image transformations | [![][pypi-images-badge]](https://pypi.org/project/kcai-data-sampling-images/) |
+| [**kcai-data-sampling-albumentation**](https://safenai.github.io/kcai-data-sampling/packages/kcai-data-sampling-albumentation.html) | Curated image-robustness catalogue (albumentations) | [![][pypi-albumentation-badge]](https://pypi.org/project/kcai-data-sampling-albumentation/) |
+| [**kcai-data-sampling-lama**](https://safenai.github.io/kcai-data-sampling/packages/kcai-data-sampling-lama.html) | Generative inpainting (LaMa) transformation and tool-model plugin | [![][pypi-lama-badge]](https://pypi.org/project/kcai-data-sampling-lama/) |
+| [**kcai-data-sampling-fgsm**](https://safenai.github.io/kcai-data-sampling/packages/kcai-data-sampling-fgsm.html) | Adversarial (FGSM) transformation and target-model support | [![][pypi-fgsm-badge]](https://pypi.org/project/kcai-data-sampling-fgsm/) |
+| [**kcai-data-sampling-job**](https://safenai.github.io/kcai-data-sampling/packages/kcai-data-sampling-job.html) | Pipeline orchestration and IO plugins | [![][pypi-job-badge]](https://pypi.org/project/kcai-data-sampling-job/) |
+| [**kcai-data-sampling-timeseries**](https://safenai.github.io/kcai-data-sampling/packages/kcai-data-sampling-timeseries.html) | No-model time-series transformations and window batches | [![][pypi-timeseries-badge]](https://pypi.org/project/kcai-data-sampling-timeseries/) |
 
 > **Note:** The `kcai-data-sampling` package is the CLI wrapper. Install
 > `[timeseries]` for the algorithms, and add `[job]` for YAML runs on windows.
@@ -42,7 +43,7 @@ Install individual packages based on your needs:
 - [Benchmark](docs/benchmark/albumentations.md) — albumentations through our package vs. direct.
 - [Release Notes](RELEASE.md)
 - [Developer Guide](docs/developer.md) — developer notes; see also [Packaging Tests](docs/packaging-tests.md).
-- [Packages](docs/packages/kcai-data-sampling-core.md) — API docs for core, images, lama, fgsm, albumentations, job, time series, and cli.
+- Packages — one page per package, its README and API reference, linked from the [table above](#available-on-pypi).
 
 ## What is KCAI Sampling?
 
@@ -84,7 +85,7 @@ pip install "kcai-data-sampling[all]"
 Select only the extras you need:
 
 ```bash
-pip install "kcai-data-sampling[core,images,job]"
+pip install "kcai-data-sampling[images,job]"
 ```
 
 For time-series windows, install `[timeseries]` alone for the algorithms or add

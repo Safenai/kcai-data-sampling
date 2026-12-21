@@ -245,6 +245,9 @@ operations:
 
 ## Time series
 
+The transformations that apply to these windows are in
+[`kcai-data-sampling-timeseries`](https://safenai.github.io/kcai-data-sampling/packages/kcai-data-sampling-timeseries.html).
+
 The `timeseries_parquet` loader reads **one row per series**: an id, a values
 column (`list<float>`, or `list<list<float>>` for several channels) and any other
 source columns. The sample is a **window** of `W` consecutive steps, and the

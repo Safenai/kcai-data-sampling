@@ -120,7 +120,8 @@ YAML pipeline, because window loading and writing live there:
 pip install "kcai-data-sampling[job,timeseries]"
 ```
 
-The sample data, configs and notebook stay in the repository; after cloning it:
+The sample data, configs and notebooks stay in the
+[repository](https://github.com/Safenai/kcai-data-sampling); after cloning it:
 
 ```bash
 python scripts/fetch_ett_sample.py
@@ -128,7 +129,10 @@ kcai-data-sampling process -p examples/config/ett-procedural.yaml
 ```
 
 Cutting series into windows (the `timeseries_parquet` loader) and writing the
-`.npy` outputs belong to `kcai-data-sampling-job`.
+`.npy` outputs belong to `kcai-data-sampling-job`: its
+[time-series section](https://safenai.github.io/kcai-data-sampling/packages/kcai-data-sampling-job.html#time-series) describes
+the loader configuration (`windows`, `channels`, `t0_column`), the key columns
+and the time-series error settings.
 
 ## Example
 
@@ -188,7 +192,8 @@ When changing one parameter would meet the requirement, the line says which:
 here, `drift` on the series clock. No parameter makes `low_pass`
 window-consistent today, so its line has no suggestion.
 
-See the core package for how requirements are checked.
+See the core package, [Required properties](https://safenai.github.io/kcai-data-sampling/packages/kcai-data-sampling-core.html#required-properties),
+for how requirements are checked.
 
 #### Try it from the terminal
 
