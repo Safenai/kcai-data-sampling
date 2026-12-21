@@ -263,7 +263,7 @@ What a transformation reads of time decides it:
 | --- | --- |
 | always | `level_shift` |
 | with `clock: series` | `drift`, `add_sinusoid`, `jitter`, `impulse_noise` |
-| no: causal or global dependence, or noise drawn per window | `low_pass`, `colored_noise`, `ou_noise`, `garch_noise` |
+| no: causal or global dependence, or noise drawn per window | `low_pass`, `high_pass`, `colored_noise`, `ou_noise`, `garch_noise` |
 
 The [continuity notebook](examples/notebooks/timeseries-continuity.ipynb)
 checks it on real data: the overlap gap, the largest difference between two

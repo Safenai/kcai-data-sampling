@@ -61,6 +61,11 @@ each other.
 - `low_pass` — keep the frequencies at or below `cutoff`, zero the others (ideal
   FFT filter along time). Deterministic, not reversible. Global dependence: the
   output at one step depends on the whole window. Not window-consistent.
+- `high_pass` — the complement of `low_pass`: keep the frequencies above
+  `cutoff`, zero the others, so `low_pass` and `high_pass` at the same cutoff
+  add up to the input. Frequency 0 is always removed: every output window is
+  centred on 0, the fluctuations around the level rather than the level.
+  Deterministic, not reversible. Global dependence. Not window-consistent.
 - `add_sinusoid` — add `amplitude * sin(2π * frequency * t + phase)` to every
   channel, `t` counted from the window's first step. Deterministic, not
   reversible. Pointwise dependence. Not window-consistent: the phase restarts at
@@ -107,7 +112,7 @@ each other.
   `(time, channel)`, no value range (a signal is unbounded, so outputs are
   neither clipped nor refused on range), and arrow-native source columns.
 
-Nine methods, as examples of the slot rather than a catalogue.
+Ten methods, as examples of the slot rather than a catalogue.
 
 Every method transforms **every channel** of the windows it receives, with the
 same parameters. Which channels a window holds is decided upstream, by the data
@@ -126,11 +131,12 @@ sampled at `fs` Hz, `f` Hz is `f / fs` cycles per step: 5 Hz at 100 Hz is
 `0.05`.
 
 `low_pass` keeps every bin when `cutoff = 0.5`: its comparison is
-`rfftfreq(W) > cutoff`, so no bin is zeroed. `add_sinusoid` at exactly `0.5`
+`rfftfreq(W) > cutoff`, so no bin is zeroed. `high_pass` refuses
+`cutoff = 0.5`: no bin is above it, so the output would be zero. `add_sinusoid` at exactly `0.5`
 with `phase: 0` is zero at every step: pick a frequency below Nyquist, or a
 non-zero phase.
 
-`low_pass` has **global dependence**: every output step depends on the whole
+`low_pass` and `high_pass` have **global dependence**: every output step depends on the whole
 window, so shifting where the window is cut changes the result even when the
 underlying series is unchanged.
 
@@ -307,7 +313,7 @@ one-week windows:
 
 | Config | What it generates | Outputs |
 | --- | --- | --- |
-| `ett-procedural.yaml` | `low_pass` at three cutoffs, a 6-hour `add_sinusoid`, `jitter`; a window every half week | 2,060 |
+| `ett-procedural.yaml` | `low_pass` at three cutoffs, `high_pass`, a 6-hour `add_sinusoid`, `jitter`; a window every half week | 2,472 |
 | `ett-noises.yaml` | the four time-series noises, `colored_noise`, `ou_noise`, `garch_noise`, `impulse_noise` | 5,752 |
 | `ett-forecasting.yaml` | degraded histories: `jitter` and `low_pass`, swept | 11,504 |
 | `ett-anomaly.yaml` | harmless variability and faults, swept | 60,396 |

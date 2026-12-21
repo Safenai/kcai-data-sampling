@@ -62,7 +62,7 @@ the matching command appears.
 | `fgsm` | the `fgsm` attack | numpy only, no torch |
 | `lama` | `inpaint` and the `lama_inpaint` tool model | pulls torch; the checkpoint is fetched on first use |
 | `albumentation` | 76 image transformations from Albumentations | `albumentations` 2.0.8, headless OpenCV, no torch |
-| `timeseries` | nine time-series transformations, such as `jitter`, `drift` and `low_pass` | numpy only; add `job` to read series and write windows |
+| `timeseries` | ten time-series transformations, such as `jitter`, `drift` and `low_pass` | numpy only; add `job` to read series and write windows |
 | `notebooks` | pandas, `python-pptx`, ipykernel and ultralytics — for reading and plotting results | installs **no** `fgsm` and **no** `lama`; still resolves torch, because ultralytics depends on it |
 | `all` | every row above | the recipe to use if you want the whole set |
 

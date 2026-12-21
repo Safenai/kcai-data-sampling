@@ -89,7 +89,7 @@ walkthrough are index-only.
 | `core` | `-core` | `smoke_core.py` | Batch + transformation runner round-trip; no sibling leaks in |
 | `core+images` | `-core`, `-images` | `smoke_images.py` | Image transforms and the image dataloader/writer plugins register |
 | `core+job` | `-core`, `-job` | `smoke_job.py` | A synthetic parquet through the CLI — in-memory frames, no dataset |
-| `core+timeseries` | `-core`, `-timeseries` | `smoke_timeseries.py` | Nine transformation entry points and one `low_pass` call; no job/images leak |
+| `core+timeseries` | `-core`, `-timeseries` | `smoke_timeseries.py` | Ten transformation entry points and one `low_pass` call; no job/images leak |
 | `all` | `-core`, `-images`, `-job`, `-timeseries`, umbrella | `smoke_all.py` | Umbrella `version`/`list`/`process` dispatch works |
 | `all+lama` | the five above + `-lama` + CPU torch | `smoke_lama.py` | The model plugin loads and inpaints on a stub tool, still without importing torch |
 | `all+fgsm` | the five above + `-fgsm` | `smoke_fgsm.py` | The attack is importable and numpy-only — no torch, no ultralytics |
@@ -100,7 +100,7 @@ walkthrough are index-only.
 | `umbrella+fgsm` | umbrella`[fgsm]` | `smoke_extras.py` | `-fgsm` pulled by the extra alone, still without torch |
 | `umbrella+lama` | umbrella`[lama]` | `smoke_extras.py` | `-lama` plus CPU torch; its plugins register from wheel metadata |
 | `umbrella+albumentation` | umbrella`[albumentation]` | `smoke_extras.py` | `-albumentation` pulled by the extra alone |
-| `umbrella+timeseries` | umbrella`[timeseries]` | `smoke_extras.py` | `-timeseries` pulled by the extra alone; nine transforms register, but `process` stays absent |
+| `umbrella+timeseries` | umbrella`[timeseries]` | `smoke_extras.py` | `-timeseries` pulled by the extra alone; ten transforms register, but `process` stays absent |
 | `umbrella+all` | umbrella`[all]` | `smoke_extras.py` | The union extra pulls every member, including `-timeseries` |
 | `notebook-walkthrough` | umbrella`[all]` + nbclient | `execute_walkthrough.py` | The real walkthrough notebook runs end to end |
 
