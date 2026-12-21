@@ -6,7 +6,7 @@
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://docs.astral.sh/uv/)
 [![Nox](https://img.shields.io/badge/%F0%9F%A6%8A-Nox-D85E00.svg)](https://nox.thea.codes/en/stable/)
 
-## What is KCAI Sampling?
+## What is KCAI Data-Sampling?
 
 **KCAI Data-Sampling** is an open-source Python library that helps you
 **create and control the data your models are trained and evaluated on**.
@@ -14,7 +14,8 @@ Whether you're testing model robustness, building contextual validation sets,
 or stress-testing against adversarial inputs, it lets you generate targeted
 variants of a real dataset (procedural transforms, generative completions,
 adversarial samples) and keep a reproducible record of how each was
-produced.
+produced. It works on images and on time series: one interface, and one
+package per kind of data and per method.
 
 Think of it as a **controlled data generator** — every sample comes with its
 recipe, so experiments can be reproduced, compared, and audited.
@@ -52,8 +53,10 @@ Install individual packages based on your needs. Each name links to the package'
 | [**kcai-data-sampling-job**](https://safenai.github.io/kcai-data-sampling/packages/kcai-data-sampling-job.html) | Pipeline orchestration and IO plugins | [![][pypi-job-badge]](https://pypi.org/project/kcai-data-sampling-job/) |
 | [**kcai-data-sampling-timeseries**](https://safenai.github.io/kcai-data-sampling/packages/kcai-data-sampling-timeseries.html) | No-model time-series transformations and window batches | [![][pypi-timeseries-badge]](https://pypi.org/project/kcai-data-sampling-timeseries/) |
 
-> **Note:** The `kcai-data-sampling` package is the CLI wrapper. Install
-> `[timeseries]` for the algorithms, and add `[job]` for YAML runs on windows.
+> **Note:** `kcai-data-sampling` is the umbrella: it installs the core and the
+> CLI, and each member package is an extra (`[images]`, `[timeseries]`, …,
+> `[job]` to run YAML configs, `[all]` for everything). See
+> [Installation](#installation).
 
 [pypi-core-badge]: https://img.shields.io/pypi/v/kcai-data-sampling-core.svg
 [pypi-images-badge]: https://img.shields.io/pypi/v/kcai-data-sampling-images.svg
@@ -230,4 +233,11 @@ in the time-series package README.
 your data". Use it to measure the **diversity**, **representativeness**, or
 **domain gap** of a dataset before deciding what to sample or augment. Identify
 which contexts or features are under-covered, then target those gaps with
-kcai-sampling. Install with `pip install "dqm-ml[all]"`.
+kcai-data-sampling. Install with `pip install "dqm-ml[all]"`.
+
+## Contributing and license
+
+Contributions are welcome. Every contributor must have signed the
+[Contributor License Agreement](https://github.com/Safenai/kcai-data-sampling/blob/main/CLA.md), and everyone is expected to follow
+the [Code of Conduct](https://github.com/Safenai/kcai-data-sampling/blob/main/CODE_OF_CONDUCT.md). kcai-data-sampling is released
+under the [Apache 2.0 license](https://github.com/Safenai/kcai-data-sampling/blob/main/LICENSE.txt).

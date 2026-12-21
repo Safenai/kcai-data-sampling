@@ -1,7 +1,7 @@
 # kcai-data-sampling-timeseries
 
-The **procedural** time-series slot of kcai data-sampling: transformations whose
-output is computed from the input window alone (and, with `clock: series`, from
+Model-free (**procedural**) time-series transformations for kcai data-sampling:
+their output is computed from the input window alone (and, with `clock: series`, from
 its position in its series). No model enters the computation, so nothing here
 needs a framework and nothing here needs a GPU.
 
@@ -156,7 +156,8 @@ operations:
 ```
 
 Listed transformations are applied **independently** to the same source window,
-not chained.
+not chained. This is the `operations` part of a configuration; a complete one,
+with its loader, is `examples/config/ett-procedural.yaml`.
 
 ## The series clock (`clock: series`)
 
@@ -296,9 +297,9 @@ transformer operator would, with two use cases:
   read from the ledger.
 
 ```bash
-uv run python scripts/fetch_ett_sample.py
-uv run kcai-data-sampling process -p examples/config/ett-anomaly.yaml
-uv run kcai-data-sampling process -p examples/config/ett-forecasting.yaml
+python scripts/fetch_ett_sample.py
+kcai-data-sampling process -p examples/config/ett-anomaly.yaml
+kcai-data-sampling process -p examples/config/ett-forecasting.yaml
 ```
 
 The repository ships six configs on ETT, all on the oil temperature cut into
