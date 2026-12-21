@@ -36,8 +36,9 @@ TRANSFORMATIONS = [
 ]
 ETT_SELECTION = "ett_ot"
 ETT_CONFIGS = ("procedural", "forecasting", "noises", "anomaly")
-NINE_ALGORITHMS = {
+ALL_ALGORITHMS = {
     "low_pass",
+    "high_pass",
     "add_sinusoid",
     "jitter",
     "drift",
@@ -48,10 +49,10 @@ NINE_ALGORITHMS = {
     "impulse_noise",
 }
 EXPECTED_BY_CONFIG = {
-    "procedural": {"low_pass", "add_sinusoid", "jitter"},
+    "procedural": {"low_pass", "high_pass", "add_sinusoid", "jitter"},
     "forecasting": {"jitter", "low_pass"},
     "noises": {"colored_noise", "ou_noise", "garch_noise", "impulse_noise"},
-    "anomaly": NINE_ALGORITHMS,
+    "anomaly": ALL_ALGORITHMS - {"high_pass"},
 }
 
 
@@ -324,13 +325,13 @@ def test_shipped_ett_config_runs_through_yaml(name: str, ett_runs: dict[str, Pat
     assert payload.dtype == np.float64
 
 
-def test_all_nine_entry_points_are_reached_through_config(ett_runs: dict[str, Path]) -> None:
+def test_all_entry_points_are_reached_through_config(ett_runs: dict[str, Path]) -> None:
     """The union of the shipped ETT ledgers covers every registered algorithm."""
     union = set()
     for name in ETT_CONFIGS:
         table = pq.read_table(ett_runs[name] / ETT_SELECTION / "ledger.parquet", columns=["algorithm"])
         union.update(table["algorithm"].to_pylist())
-    assert union == NINE_ALGORITHMS
+    assert union == ALL_ALGORITHMS
 
 
 def test_series_clock_makes_overlapping_windows_agree(series_parquet: Path, tmp_path: Path) -> None:
