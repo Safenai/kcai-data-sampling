@@ -20,6 +20,7 @@ import pytest
 #: window-consistent with ``clock: series`` (checked below).
 EXPECTED = {
     "low_pass": {"window_consistent": False},
+    "high_pass": {"window_consistent": False},
     "add_sinusoid": {"window_consistent": False},
     "drift": {"window_consistent": False},
     "level_shift": {"window_consistent": True},

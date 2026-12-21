@@ -10,6 +10,7 @@ from kcai_data_sampling_timeseries.api.transformations.add_sinusoid import AddSi
 from kcai_data_sampling_timeseries.api.transformations.colored_noise import ColoredNoise
 from kcai_data_sampling_timeseries.api.transformations.drift import Drift
 from kcai_data_sampling_timeseries.api.transformations.garch_noise import GarchNoise
+from kcai_data_sampling_timeseries.api.transformations.high_pass import HighPass
 from kcai_data_sampling_timeseries.api.transformations.impulse_noise import ImpulseNoise
 from kcai_data_sampling_timeseries.api.transformations.jitter import Jitter
 from kcai_data_sampling_timeseries.api.transformations.level_shift import LevelShift
@@ -21,6 +22,7 @@ __all__ = [
     "ColoredNoise",
     "Drift",
     "GarchNoise",
+    "HighPass",
     "ImpulseNoise",
     "Jitter",
     "LevelShift",

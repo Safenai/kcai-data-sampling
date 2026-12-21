@@ -130,9 +130,10 @@ def test_transformations_are_registry_reachable_by_type_string() -> None:
 
 
 def test_timeseries_entry_points_are_wired() -> None:
-    """The published smoke test: all nine algorithms, the loader and the writer resolve."""
+    """The published smoke test: all ten algorithms, the loader and the writer resolve."""
     assert {
         "low_pass",
+        "high_pass",
         "add_sinusoid",
         "jitter",
         "drift",

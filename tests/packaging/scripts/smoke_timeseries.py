@@ -1,4 +1,4 @@
-"""Time-series smoke: nine registered transforms and one cheap array map.
+"""Time-series smoke: ten registered transforms and one cheap array map.
 
 Runs inside a ``core+timeseries`` venv: metadata proves every algorithm is
 registered, and a single ``low_pass`` call proves the wheel's code imports and
@@ -16,6 +16,7 @@ import numpy as np
 EXPECTED_TRANSFORMATIONS = frozenset(
     {
         "low_pass",
+        "high_pass",
         "add_sinusoid",
         "jitter",
         "drift",
