@@ -58,6 +58,8 @@ deliberately.
   agree on the steps they share, for `drift`, `add_sinusoid`, `jitter` and
   `impulse_noise`. A job can require it, and is refused before it starts if a
   transformation does not comply. A dedicated notebook walks through it.
+- **`high_pass`**, the complement of `low_pass`: together, at the same cutoff,
+  they give back the input.
 - **Errors you can see.** A job stops on the first unreadable image, invalid
   series or failed transformation, and names the setting that skips it. You can
   still choose to skip and count failures, up to a limit.
@@ -95,7 +97,7 @@ deliberately.
   with seeded, replayable application and parameter sweeps. Includes per-transform
   documentation and a walkthrough config.
 - **No-model time-series transformations** (`kcai-data-sampling-timeseries`) with
-  nine deterministic transforms on `(batch, window, channel)` stacks. Install
+  ten deterministic transforms on `(batch, window, channel)` stacks. Install
   directly or through the `[timeseries]` extra; add `[job]` for the window
   loader and `.npy` writer.
 

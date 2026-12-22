@@ -3,4 +3,4 @@ Pillow
 pyarrow
 PyYAML
 tqdm
-kcai-data-sampling-core
+kcai-data-sampling-core>=0.8.3.dev0

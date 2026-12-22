@@ -22,6 +22,8 @@
 - **Faster image writing**: `operations.outputs.write_threads` (default 1) and `operations.outputs.png_compression` (0 to 9, default 6).
 - **`downscale` interpolation**: `downscale_interpolation` and `upscale_interpolation`.
 - **Examples**: the `timeseries-continuity` notebook, and the `ett-continuity-refused.yaml` and `ett-continuity-accepted.yaml` configs.
+- **`high_pass`**: keeps the frequencies above `cutoff`, the complement of `low_pass`: both at the same cutoff add up to the input. The mean is always removed. Used in `ett-procedural.yaml`.
+- **Time-series terminology**: the terminology page defines series, window, how windows are cut, the key, window consistency and the clock, and the properties a job can require.
 
 ### Changed
 - **`compute.device` is applied**: with `auto`, the default, LaMa runs on the GPU when there is one. Pixels may differ slightly from a CPU run.
@@ -30,6 +32,9 @@
 - **`ou_noise` and `garch_noise`** are about 30 times faster on batches of 64 windows, with identical values.
 - **`operations.errors`** overrides `errors` key by key.
 - **Clearer errors**: the CLI reports a refused, missing or malformed config without a traceback.
+- **Packages require `kcai-data-sampling-core` 0.8.3 or newer**, as do the extras of `kcai-data-sampling`: upgrading one package also upgrades the core it needs.
+- **"Dependence" replaces "support"** (pointwise, causal, global) in the time-series documentation and docstrings.
+- **READMEs** link to each other; the main README gains a quick start for images and time series.
 
 ### Fixed
 - **Sweeps with decimals**: parameters that accept both integers and decimals lost their decimals, so `fancy_pca.alpha` over 0.1, 0.2, 0.3 ran 0 three times. This mostly affected the Albumentations package.
@@ -38,6 +43,7 @@
 - **Filters** accept numbers and booleans.
 - **Empty runs** replace the previous ledger instead of leaving it in place.
 - **LaMa weights**: an interrupted download is no longer used as the model.
+- **Main README**: a link that only worked on the documentation site, and a `core` extra that does not exist.
 
 ## 0.8.2 (2026-11-27) — Time-series distribution
 

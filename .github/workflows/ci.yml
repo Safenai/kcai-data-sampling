@@ -115,7 +115,12 @@ jobs:
   test-packaging:
     runs-on: ubuntu-24.04
     steps:
+      # Full history and tags: the wheels get their real version, which the
+      # minimum versions between packages are checked against.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
       - uses: ./.github/actions/setup
 
       - name: Packaging tests with Nox
