@@ -10,13 +10,19 @@ the disk.
 import hashlib
 import re
 
+from kcai_data_sampling_core.models.config import JobConfig
+from kcai_data_sampling_core.utils.registry import PluginLoadedRegistry
 from kcai_data_sampling_images.api.transformations.horizontal_flip import HorizontalFlip
+from kcai_data_sampling_job.cli import _build_writers
 from kcai_data_sampling_job.outputwriter.api.images import ImagesOutputWriter
 from kcai_data_sampling_job.outputwriter.api.parquet import ParquetOutputWriter
 import numpy as np
 from PIL import Image
+from pydantic import ValidationError
 import pyarrow.parquet as pq
 import pytest
+
+from tests.utils.configs import build_config, build_loader
 
 ARTIFACT_RE = re.compile(r"^(?P<selection>.+)__(?P<id>[0-9a-f]{12})__(?P<c6>[0-9a-f]{6})\.png$")
 
@@ -24,6 +30,13 @@ ARTIFACT_RE = re.compile(r"^(?P<selection>.+)__(?P<id>[0-9a-f]{12})__(?P<c6>[0-9
 def _outputs(synthetic_batch):
     """One Output per synthetic row, via a real transformation."""
     return HorizontalFlip({}).transform(synthetic_batch, synthetic_batch.value_range)
+
+
+def _job_config(**outputs) -> JobConfig:
+    """A validated image job with these ``operations.outputs`` keys."""
+    config = build_config(loaders=[build_loader(parquet_path="unused.parquet")], output_root="unused")
+    config["operations"]["outputs"].update(outputs)
+    return JobConfig.model_validate(config)
 
 
 def test_parquet_writer_writes_once_on_flush(tmp_path) -> None:
@@ -162,3 +175,44 @@ def test_images_writer_trace_only_writes_no_files(tmp_path, synthetic_batch) -> 
     assert len(names) == len(outputs)
     assert all(ARTIFACT_RE.fullmatch(n) is not None for n in names)
     assert not (tmp_path / "synthetic").exists()
+
+
+@pytest.mark.parametrize("level", [0, 1, 9])
+def test_png_compression_changes_the_files_but_not_the_pixels(tmp_path, synthetic_batch, level) -> None:
+    """Every level keeps the names and the pixels; the default is level 6."""
+    files = {}
+    for name, config in {"default": {}, "six": {"png_compression": 6}, "level": {"png_compression": level}}.items():
+        writer = ImagesOutputWriter(name="images", config={"samples_dir": str(tmp_path / name), **config})
+        for output in _outputs(synthetic_batch):
+            writer.add_payload("synthetic", output)
+        writer.flush()
+        files[name] = {p.name: p for p in (tmp_path / name).iterdir()}
+
+    assert {n: p.read_bytes() for n, p in files["default"].items()} == {
+        n: p.read_bytes() for n, p in files["six"].items()
+    }
+    assert files["level"].keys() == files["default"].keys()
+    for name, path in files["level"].items():
+        assert path.read_bytes() != files["default"][name].read_bytes()
+        assert np.array_equal(np.asarray(Image.open(path)), np.asarray(Image.open(files["default"][name])))
+
+
+def test_png_compression_reaches_the_writer() -> None:
+    """The CLI hands ``outputs.png_compression`` to the images writer."""
+    writer, _ = _build_writers(_job_config(png_compression=1), PluginLoadedRegistry.get_outputwriter_registry())
+    assert writer is not None
+    assert writer.png_compression == 1
+
+
+@pytest.mark.parametrize("level", [-1, 10])
+def test_png_compression_out_of_range_is_refused(level) -> None:
+    """Only the levels 0 to 9 exist."""
+    with pytest.raises(ValidationError, match="png_compression"):
+        _job_config(png_compression=level)
+
+
+def test_png_compression_is_refused_for_another_format() -> None:
+    """A level the ``npy`` writer would ignore is an error, not a silent no-op."""
+    with pytest.raises(ValidationError, match="only applies to payload_format 'images'"):
+        _job_config(payload_format="npy", png_compression=1)
+    assert _job_config(payload_format="npy").operations.outputs.png_compression == 6

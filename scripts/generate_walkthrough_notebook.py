@@ -308,7 +308,7 @@ sweep_cfg = {
     }]},
     "operations": {
         "outputs": {**CFG["operations"]["outputs"], "flush_batch_size": 5},
-        "transform_batch_size": 5,          # all three variants of a row in one group
+        "transform_batch_size": 5,          # up to 5 samples per call (1 is loaded here)
         "transformations": [{
             "name": "crop_resize", "type": "crop_resize",
             "fraction": {"range": [0.2, 0.8], "samples": 3, "mode": "even"},

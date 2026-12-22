@@ -5,7 +5,8 @@ exactly one processable image column (``sample_path.column``), holding one of
 three forms: an **absolute path**, a **relative path** (+``sample_path.prefix``),
 or **raw image bytes**. The loader normalizes each ``load_batch_size`` chunk to
 a decoded batch = row: the non-image source columns stay a pyarrow table and
-the image column becomes one numpy ``(B, H, W, 4)`` uint8 stack — zero-copy
+the image column becomes one numpy ``(B, H, W, 4)`` uint8 stack, or an array of
+``(H, W, 4)`` images when their sizes differ — zero-copy
 ``np.frombuffer`` for bytes columns, Pillow decode for path columns (the codec
 from ``-job/utils/images.py``). Filters, casts and path-prefix handling port
 from dqm-ml, with the batch-size rename carried over and the ``split`` branch
@@ -18,14 +19,17 @@ config — :class:`ParquetImageLoaderConfig` — is the plugin's own registered
 schema, resolved against the generic loader keys at config load.
 """
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import logging
 from pathlib import Path
 from typing import Any, Literal
 
 from kcai_data_sampling_core.api.dataloaders import DataLoader, DataSelection
-from kcai_data_sampling_core.api.selection import Batch
+from kcai_data_sampling_core.api.selection import Batch, stack_samples
 from kcai_data_sampling_core.models.dataloaders import DataLoaderConfig
+from kcai_data_sampling_core.models.global_ import ErrorsConfig
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -33,11 +37,11 @@ import pyarrow.parquet as pq
 from pydantic import Field
 from typing_extensions import override
 
-from kcai_data_sampling_job.utils.images import decode_image
+from kcai_data_sampling_job.dataloaders.errors import add_skip_hint, count_selected, files_to_skip
+from kcai_data_sampling_job.dataloaders.filters import build_filter_condition, filter_rows
+from kcai_data_sampling_job.utils.images import UnsupportedImageFormatError, decode_image
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_ERRORS: dict[str, str] = {"on_decode_failure": "silent_fail"}
 
 
 class ParquetImageLoaderConfig(DataLoaderConfig):
@@ -48,6 +52,7 @@ class ParquetImageLoaderConfig(DataLoaderConfig):
 
     Attributes:
         type: Pinned to ``parquet``.
+        load_batch_size: Images decoded and held in memory at once.
         decode: Image payload form; only ``img_bytes`` is implemented
             (``rgba`` input is postponed).
         image_shape: Optional ``[height, width, channels]`` for image tables
@@ -55,6 +60,7 @@ class ParquetImageLoaderConfig(DataLoaderConfig):
     """
 
     type: Literal["parquet"] = "parquet"
+    load_batch_size: int = Field(default=100, description="Number of images decoded and held in memory at once.")
     decode: Literal["img_bytes", "rgba"] | None = Field(
         default=None,
         description="Image payload form; only 'img_bytes' is implemented.",
@@ -125,6 +131,28 @@ def _resolve_pyarrow_type(type_name: str) -> Any:
     return mapping[type_name]
 
 
+def _in_order(call: Callable[[int], Any], count: int, threads: int) -> Generator[Any, None, None]:
+    """Give ``call(0)`` to ``call(count - 1)`` in order, several running at the same time.
+
+    Args:
+        call: The function to run on each position.
+        count: The number of positions.
+        threads: The most calls at the same time; 1 starts no thread.
+
+    Yields:
+        The results, in the order of the positions. Calls that have not
+        started are dropped when the caller closes the iterator.
+    """
+    if threads == 1:
+        yield from map(call, range(count))
+        return
+    pool = ThreadPoolExecutor(threads)
+    try:
+        yield from pool.map(call, range(count))
+    finally:
+        pool.shutdown(cancel_futures=True)
+
+
 class ParquetDataSelection(DataSelection):
     """A selection of image rows from a Parquet dataset.
 
@@ -147,7 +175,7 @@ class ParquetDataSelection(DataSelection):
         self,
         name: str,
         path: str,
-        load_batch_size: int = 10000,
+        load_batch_size: int = 100,
         threads: int = 4,
         filters_dict: dict[str, Any] | None = None,
         sample_path: list[dict[str, Any]] | None = None,
@@ -163,7 +191,8 @@ class ParquetDataSelection(DataSelection):
             name: Selection name.
             path: Path to the parquet file or dataset directory.
             load_batch_size: Rows stepped from the table per batch.
-            threads: Number of reader threads.
+            threads: Number of threads that read the Parquet files (the job
+                sizes pyarrow's pool) and decode the image files.
             filters_dict: Optional column → values filter mapping.
             sample_path: ``[{column, prefix}]``; the first entry names the
                 image column and its ``prefix`` for relative-path rows.
@@ -171,7 +200,7 @@ class ParquetDataSelection(DataSelection):
             id_column: Column used as row identifier.
             image_shape: ``[height, width, channels]`` shared by all rows of a
                 bytes column; nullable when ``height``/``width`` columns exist.
-            errors: Row-decode error policy.
+            errors: The action per error key; a missing key is ``fail_fast``.
             dataset: Name of the owning dataloader; defaults to ``name``.
         """
         self.name = name
@@ -184,12 +213,14 @@ class ParquetDataSelection(DataSelection):
         self.transforms = transforms or []
         self.id_column = id_column
         self.image_shape = tuple(image_shape) if image_shape else None
-        self.errors = {**DEFAULT_ERRORS, **(errors or {})}
+        self.errors = {**ErrorsConfig().actions("images"), **(errors or {})}
         self.columns_list: list[str] | None = None
         self.filter_columns: list[str] = []
         self.filter_expr = None
         self._parquet: pq.ParquetDataset | None = None
         self.samples_count = 0
+        self._rows_read = 0
+        self._skipped_files: dict[str, int] = {}
         self._failures = 0
 
         per_column_cfg = next((e for e in self.sample_path if e.get("column")), None)
@@ -198,13 +229,18 @@ class ParquetDataSelection(DataSelection):
 
     @property
     def failures(self) -> int:
-        """Number of rows skipped because an image row could not be decoded."""
+        """Number of rows skipped: unreadable images and files without a needed column."""
         return self._failures
 
     @property
     def nb_samples(self) -> int:
-        """Estimated number of rows in this selection."""
+        """Number of rows in this selection, after the filters."""
         return self.samples_count
+
+    @property
+    def max_samples(self) -> int:
+        """The most samples this selection can give: its rows less those skipped so far."""
+        return self.samples_count - self._failures
 
     def _build_filter_expr(self) -> Any:
         """Build a pyarrow filter expression from the filters dictionary.
@@ -220,8 +256,6 @@ class ParquetDataSelection(DataSelection):
         for col, val in self.filters_dict.items():
             if col not in self.filter_columns:
                 self.filter_columns.append(col)
-            from kcai_data_sampling_job.dataloaders.filters import build_filter_condition
-
             col_expr = build_filter_condition(
                 col,
                 val,
@@ -238,14 +272,42 @@ class ParquetDataSelection(DataSelection):
 
         Args:
             columns_list: Column names to load; ``None`` reads everything.
+
+        Raises:
+            ValueError: If a file lacks a needed column, under ``fail_fast``.
         """
         self.columns_list = columns_list or None
         self.filter_expr = self._build_filter_expr()
         self._parquet = pq.ParquetDataset(self.path, filters=self.filter_expr)
-        if len(self._parquet.fragments) > 0:
-            self.samples_count = sum(p.count_rows() for p in self._parquet.fragments)
-        else:
-            self.samples_count = 0
+        fragments = self._parquet.fragments
+
+        def count(fragment: Any) -> int:
+            return count_selected(fragment, self.filter_expr, self.filter_columns)
+
+        self._skipped_files = files_to_skip(
+            "parquet", fragments, self._missing_columns, count, self.errors["on_missing_column"]
+        )
+        self.samples_count = sum(count(f) for f in fragments)
+        self._rows_read = sum(f.count_rows() for f in fragments if f.path not in self._skipped_files)
+        self._failures = sum(self._skipped_files.values())
+
+    def _missing_columns(self, schema: pa.Schema) -> list[str]:
+        """The needed columns that a file lacks: filters, image and id.
+
+        The image and id columns may come from a cast; filters run before it.
+
+        Args:
+            schema: The file's schema.
+
+        Returns:
+            The missing column names.
+        """
+        names = set(schema.names)
+        missing = [c for c in self.filter_columns if c not in names]
+        for t in self.transforms:
+            if t["column"] in names and not t.get("in_place", False):
+                names.add(f"{t['column']}_{t['to_type']}")
+        return missing + [c for c in (self.image_column, self.id_column) if c and c not in names]
 
     def _read_columns(self) -> list[str] | None:
         """The columns to read: any explicit list, plus what decoding needs.
@@ -266,7 +328,7 @@ class ParquetDataSelection(DataSelection):
         return merged
 
     def __len__(self) -> int:
-        """Number of rows estimated for this selection."""
+        """Number of rows in this selection, after the filters."""
         return int(self.samples_count)
 
     @override
@@ -274,9 +336,10 @@ class ParquetDataSelection(DataSelection):
         """Return the estimated number of batches.
 
         Returns:
-            ``ceil(samples_count / load_batch_size)``.
+            ``ceil(rows read / load_batch_size)``: the filters apply to each
+            batch once read.
         """
-        return int(len(self) / self.load_batch_size) + (len(self) % self.load_batch_size > 0)
+        return -(-self._rows_read // self.load_batch_size)
 
     def _apply_transforms(self, batch: pa.RecordBatch) -> pa.RecordBatch:
         """Apply column casts to the batch.
@@ -305,62 +368,74 @@ class ParquetDataSelection(DataSelection):
                 batch = batch.append_column(pa.field(new_name, target_type), cast_col)
         return batch
 
-    def _fail_row(self) -> None:
-        """Count a decode failure; raise when the policy is ``fail_fast``.
+    def _fail_row(self, error: Exception) -> None:
+        """Count an unreadable image; raise when the policy is ``fail_fast``.
+
+        Args:
+            error: Why the image cannot be read.
 
         Raises:
-            RuntimeError: Re-raises the active exception under ``fail_fast``.
+            Exception: ``error`` itself, under ``fail_fast``.
         """
         self._failures += 1
-        if self.errors["on_decode_failure"] == "fail_fast":
-            raise
+        key = "on_unsupported_format" if isinstance(error, UnsupportedImageFormatError) else "on_decode_failure"
+        if self.errors[key] == "fail_fast":
+            add_skip_hint(error, "such images", f"errors.images.{key}")
+            raise error
+        logger.info("%s: image skipped: %s", self.name, error)
 
     def _decode_rows(
         self,
         rows: list[Any],
-        id_values: list[Any] | None,
-        row_offset: int,
+        id_values: list[Any],
         resolve: Callable[[int, Any], tuple[int, int, bytes]],
-    ) -> tuple[list[np.ndarray], list[str]]:
+        threads: int = 1,
+    ) -> tuple[list[np.ndarray], list[str], list[int]]:
         """Decode raw payloads into arrays and row ids via ``resolve``.
 
         The shared per-row skeleton of the bytes and path paths: ``resolve``
         turns one row into ``(height, width, rgba payload)``; any exception in
         a row is counted as a decode failure (policy via ``_fail_row``) and
-        drops the row, and ids fall back to the absolute row index when no id
-        column is set.
+        drops the row.
 
         Args:
             rows: The per-row payloads to decode.
-            id_values: Per-row identifiers, or ``None`` to fall back to the
-                absolute row index.
-            row_offset: Absolute index of the batch's first row (id fallback).
+            id_values: Per-row identifiers.
             resolve: Callable mapping ``(i, row)`` to the decoded height,
                 width and raw rgba bytes.
+            threads: Number of rows decoded at the same time.
 
         Returns:
-            The decoded arrays and their row ids, in row order (failed rows
-            dropped).
+            The decoded arrays, their row ids and their positions in the batch,
+            in row order (failed rows dropped).
         """
+
+        def decode(i: int) -> np.ndarray | Exception:
+            try:
+                height, width, payload = resolve(i, rows[i])
+                return np.frombuffer(payload, dtype=np.uint8).reshape(height, width, 4)
+            except Exception as error:
+                return error
+
         images: list[np.ndarray] = []
         ids: list[str] = []
-        for i, row in enumerate(rows):
-            try:
-                height, width, payload = resolve(i, row)
-                images.append(np.frombuffer(payload, dtype=np.uint8).reshape(height, width, 4))
-            except Exception:
-                self._fail_row()
-                continue
-            ids.append(str(id_values[i]) if id_values is not None else str(row_offset + i))
-        return images, ids
+        kept: list[int] = []
+        with closing(_in_order(decode, len(rows), threads)) as decoded:
+            for i, image in enumerate(decoded):
+                if isinstance(image, Exception):
+                    self._fail_row(image)
+                    continue
+                images.append(image)
+                kept.append(i)
+                ids.append(str(id_values[i]))
+        return images, ids, kept
 
     def _decode_bytes(
         self,
         batch: pa.RecordBatch,
         img_values: list[Any],
-        id_values: list[Any] | None,
-        row_offset: int,
-    ) -> tuple[list[np.ndarray], list[str]]:
+        id_values: list[Any],
+    ) -> tuple[list[np.ndarray], list[str], list[int]]:
         """Decode a binary image column into arrays.
 
         Zero-copy ``np.frombuffer`` views; the per-row shape comes from
@@ -369,13 +444,11 @@ class ParquetDataSelection(DataSelection):
         Args:
             batch: The record batch (for ``height``/``width`` columns).
             img_values: Per-row image byte payloads.
-            id_values: Per-row identifiers, or ``None`` to fall back to the
-                absolute row index.
-            row_offset: Absolute index of the batch's first row (id fallback).
+            id_values: Per-row identifiers.
 
         Returns:
-            The decoded arrays and their row ids, in row order (failed rows
-            dropped).
+            The decoded arrays, their row ids and their positions in the batch,
+            in row order (failed rows dropped).
         """
         if self.image_shape is not None:
             shape = (int(self.image_shape[0]), int(self.image_shape[1]))
@@ -400,14 +473,13 @@ class ParquetDataSelection(DataSelection):
                 height, width = int(h_col[i]), int(w_col[i])
             return height, width, bytes(blob)
 
-        return self._decode_rows(img_values, id_values, row_offset, resolve)
+        return self._decode_rows(img_values, id_values, resolve)
 
     def _decode_paths(
         self,
         img_values: list[Any],
-        id_values: list[Any] | None,
-        row_offset: int,
-    ) -> tuple[list[np.ndarray], list[str]]:
+        id_values: list[Any],
+    ) -> tuple[list[np.ndarray], list[str], list[int]]:
         """Decode a string image column (paths) into arrays.
 
         Absolute paths resolve directly; relative paths resolve against
@@ -415,13 +487,11 @@ class ParquetDataSelection(DataSelection):
 
         Args:
             img_values: Per-row image path strings.
-            id_values: Per-row identifiers, or ``None`` to fall back to the
-                absolute row index.
-            row_offset: Absolute index of the batch's first row (id fallback).
+            id_values: Per-row identifiers.
 
         Returns:
-            The decoded arrays and their row ids, in row order (failed rows
-            dropped).
+            The decoded arrays, their row ids and their positions in the batch,
+            in row order (failed rows dropped).
         """
 
         def resolve(i: int, raw: Any) -> tuple[int, int, bytes]:
@@ -437,9 +507,9 @@ class ParquetDataSelection(DataSelection):
             height, width, rgba = decode_image(path)
             return height, width, rgba
 
-        return self._decode_rows(img_values, id_values, row_offset, resolve)
+        return self._decode_rows(img_values, id_values, resolve, self.threads)
 
-    def _decode_batch(self, batch: pa.RecordBatch, row_offset: int) -> Batch:
+    def _decode_batch(self, batch: pa.RecordBatch, row_numbers: list[int]) -> Batch:
         """Decode one chunk into a generic :class:`Batch` (batch = row).
 
         Decode contract: each image row decodes **once**, here, at load. The
@@ -449,7 +519,8 @@ class ParquetDataSelection(DataSelection):
 
         Args:
             batch: The record batch to decode.
-            row_offset: Absolute index of the batch's first row (id fallback).
+            row_numbers: The number of each row in the dataset, before the
+                filters: its id when no ``id_column`` is set.
 
         Returns:
             One ``Batch``: a row per decodable input row, with the image
@@ -477,23 +548,20 @@ class ParquetDataSelection(DataSelection):
                 f"string (path); got {field_type}."
             )
 
-        id_values = (
-            batch.column(self.id_column).to_pylist()
-            if self.id_column and self.id_column in batch.column_names
-            else None
-        )
+        id_values = batch.column(self.id_column).to_pylist() if self.id_column else row_numbers
 
-        images, ids = (
-            self._decode_bytes(batch, img_values, id_values, row_offset)
-            if is_bytes
-            else self._decode_paths(img_values, id_values, row_offset)
+        images, ids, kept = (
+            self._decode_bytes(batch, img_values, id_values) if is_bytes else self._decode_paths(img_values, id_values)
         )
+        columns = pa.Table.from_batches([batch]).drop([self.image_column])
+        if len(kept) < len(batch):
+            columns = columns.take(pa.array(kept, pa.int64()))
         return Batch(
             name=self.name,
             dataset=self.dataset,
             ids=ids,
-            columns=pa.Table.from_batches([batch]).drop([self.image_column]),
-            data=np.stack(images) if images else np.zeros((0, 0, 0, 0), dtype=np.uint8),
+            columns=columns,
+            data=stack_samples(images) if images else np.zeros((0, 0, 0, 0), dtype=np.uint8),
             sample_axes=self.sample_axes,
             value_range=self.value_range,
         )
@@ -509,19 +577,22 @@ class ParquetDataSelection(DataSelection):
         filter_expr = self.filter_expr
         read_columns = self._read_columns
         for file in self._parquet.files:
+            if file in self._skipped_files:
+                row_offset += pq.ParquetFile(file).metadata.num_rows
+                continue
             parquet_file = pq.ParquetFile(file)
             for batch in parquet_file.iter_batches(
                 batch_size=self.load_batch_size,
                 columns=read_columns(),
-                use_threads=self.threads,
+                use_threads=self.threads > 1,
             ):
-                if filter_expr is not None:
-                    batch = batch.filter(filter_expr)
+                raw_rows = len(batch)
+                batch, positions = filter_rows(batch, filter_expr)
+                row_numbers = [row_offset + i for i in positions]
+                row_offset += raw_rows
                 if len(batch) == 0:
                     continue
-                batch = apply_transforms(batch)
-                yield decode_batch(batch, row_offset)
-                row_offset += len(batch)
+                yield decode_batch(apply_transforms(batch), row_numbers)
 
     @override
     def __repr__(self) -> str:
@@ -536,10 +607,12 @@ class ParquetDataLoader(DataLoader):
 
     Attributes:
         type: Loader type identifier.
+        errors_section: The ``errors`` section that applies to its samples.
         Config: The plugin's own config schema, resolved at config load.
     """
 
     type: str = "parquet"
+    errors_section: str = "images"
     Config = ParquetImageLoaderConfig
 
     def __init__(
@@ -555,8 +628,9 @@ class ParquetDataLoader(DataLoader):
             name: Unique loader name.
             config: The plugin's resolved loader configuration; ``decode``
                 must be ``"img_bytes"``.
-            errors: Row-decode error policy override.
-            threads: Number of reader threads.
+            errors: The action per error key; a missing key is ``fail_fast``.
+            threads: Number of threads that read the Parquet files (the job
+                sizes pyarrow's pool) and decode the image files.
 
         Raises:
             ValueError: If ``decode`` is not ``"img_bytes"``.

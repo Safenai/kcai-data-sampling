@@ -41,7 +41,6 @@ dataloaders:
       type: parquet
       path: /path/to/samples.parquet
       id_column: id
-      decode: img_bytes
       sample_path:
         - column: path
           prefix: /path/to/images

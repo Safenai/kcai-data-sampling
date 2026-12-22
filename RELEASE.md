@@ -1,11 +1,11 @@
-# kcai-data-sampling 0.8.2
+# kcai-data-sampling 0.8.3
 
 > Generate more data from the data you already have — and keep a receipt for
 > every sample you make.
 
-> The time-series distribution ships in this release, directly and through
-> `kcai-data-sampling[timeseries]` and `[all]`. The example configs and
-> walkthrough notebook are in the repository.
+> This release makes time-series windows continuous, stops on errors instead of
+> hiding them, and runs image jobs faster. Some defaults and sample ids change:
+> read [Upgrading](#upgrading) before re-running an existing job.
 
 ## What this is
 
@@ -54,6 +54,20 @@ deliberately.
 
 ## What is in this release
 
+- **Continuous time-series windows.** With `clock: series`, overlapping windows
+  agree on the steps they share, for `drift`, `add_sinusoid`, `jitter` and
+  `impulse_noise`. A job can require it, and is refused before it starts if a
+  transformation does not comply. A dedicated notebook walks through it.
+- **`high_pass`**, the complement of `low_pass`: together, at the same cutoff,
+  they give back the input.
+- **Errors you can see.** A job stops on the first unreadable image, invalid
+  series or failed transformation, and names the setting that skips it. You can
+  still choose to skip and count failures, up to a limit.
+- **Images of different sizes** in one job, each kept at its own size.
+- **Faster jobs.** Images are read with several threads, and can be written with
+  several threads too. Models run on the GPU when there is one.
+- **Correct parameter sweeps.** Some sweeps lost their decimals, mostly in the
+  Albumentations package. They now run the values you asked for.
 - **A simple command line.** Describe a job in a YAML file, run one command.
   A working example ships with the repository, and there is a guided
   walkthrough notebook if you would rather read than script.
@@ -83,7 +97,7 @@ deliberately.
   with seeded, replayable application and parameter sweeps. Includes per-transform
   documentation and a walkthrough config.
 - **No-model time-series transformations** (`kcai-data-sampling-timeseries`) with
-  nine deterministic transforms on `(batch, window, channel)` stacks. Install
+  ten deterministic transforms on `(batch, window, channel)` stacks. Install
   directly or through the `[timeseries]` extra; add `[job]` for the window
   loader and `.npy` writer.
 
@@ -121,7 +135,7 @@ plainly in [docs/terminology.md](docs/terminology.md).
 
 ## Upgrading
 
-Upgrading from **0.8.1** → **0.8.2**
+Upgrading from **0.8.2** → **0.8.3**
 
 ```bash
 # Core + umbrella
@@ -132,3 +146,34 @@ pip install --upgrade kcai-data-sampling
 # With extras as needed
 pip install --upgrade "kcai-data-sampling[job,images]"
 ```
+
+**Check your configuration**
+
+- To keep skipping unreadable images or invalid series, add:
+
+  ```yaml
+  errors:
+    default: silent_fail
+  ```
+
+- For time series, move the settings of `errors.images` to `errors.timeseries`.
+- Fill missing values in your series, or skip those series with the setting above.
+- With several dataloaders, give each its own name and put `{selection}` in
+  `outputs.path`.
+- If a LaMa download was interrupted with an older version, delete `big-lama.pt` from
+  the cache folder (`$KCAI_WEIGHTS_DIR`, or `.cache/` by default). The new version
+  only protects new downloads.
+
+**Re-run these jobs: their results may be wrong**
+
+- Sweeps with decimals on Albumentations parameters. In the ledger, look for
+  whole numbers where you asked for decimals.
+- Image jobs that use `include` or `exclude` and skipped unreadable images.
+
+**Expect new ids or values if you re-run these jobs**
+
+- `drift`, `add_sinusoid`, `jitter`, `impulse_noise` and `downscale`.
+- Sweeps with `mode: random`.
+- Image jobs with `filters` and no `id_column`.
+
+The full list is in [CHANGELOG.md](CHANGELOG.md).

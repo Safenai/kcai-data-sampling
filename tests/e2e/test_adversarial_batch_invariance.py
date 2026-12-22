@@ -25,7 +25,7 @@ pytestmark = pytest.mark.fgsm
 
 #: The three knobs, the same stress matrix as the procedural invariance test.
 LOAD_SIZES = (4, 8)
-TRANSFORM_SIZES = (4, 8)
+TRANSFORM_SIZES = (1, 3, 8)
 FLUSH_SIZES = (1, 100)
 BASELINE = (8, 8, 100)
 
@@ -44,7 +44,7 @@ def _adversarial_config(
         root: Output root for this run.
         raw_bytes_data: The raw-bytes parquet fixture path.
         load: ``load_batch_size`` (loader chunk size).
-        transform: ``transform_batch_size`` (runner chunk size).
+        transform: ``transform_batch_size`` (samples per ``apply`` call).
         flush: ``flush_batch_size`` (writer buffer bound).
 
     Returns:
@@ -63,7 +63,7 @@ def _adversarial_config(
 def test_adversarial_batch_knobs_do_not_change_ledger_or_payloads(raw_bytes_data, registry_snapshot, tmp_path) -> None:
     """Every knob combination replays the baseline adversarial output.
 
-    The full 2x2x2 matrix runs the real ``fgsm`` step; the summary, the exact
+    The full matrix runs the real ``fgsm`` step; the summary, the exact
     ledger parquet bytes and the exact payload PNG bytes (name + contents) must
     not move from the ``<8, 8, 100>`` baseline.
     """

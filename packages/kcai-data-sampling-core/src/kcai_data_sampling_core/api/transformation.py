@@ -13,10 +13,15 @@ import json
 from typing import Any
 
 import numpy as np
+from pydantic import BaseModel, ValidationError
 
 from kcai_data_sampling_core.api.output import Output
 from kcai_data_sampling_core.api.roles import check_model
 from kcai_data_sampling_core.api.selection import Batch
+
+#: The keys of a transformation's config entry that belong to the job, not to
+#: the algorithm: they never reach the resolved parameters.
+JOB_KEYS = ("name", "type", "seed", "storage", "columns")
 
 #: Default family = role of the model in producing the output. Used only when
 #: an algorithm does not declare ``family`` itself (role says where the model
@@ -57,6 +62,13 @@ class Transformation:
             overflow is refused.
         reversible: Is ``x`` determined by ``x'``? A structural declaration,
             frozen on the row for the downstream judge.
+        Properties: The pydantic schema of the properties the algorithm must
+            declare, set by a datatype package; ``None`` when none is
+            required.
+        properties: The declared property values, validated against
+            ``Properties`` by :meth:`declared_properties`; they hold for the
+            default parameters, and :meth:`property_values` can make them
+            depend on the parameters.
         seed: The random seed; always accepted by the config, but only drawn
             when ``stochastic`` (relaxed seed rule).
         params: The fully resolved parameters, complete.
@@ -98,6 +110,105 @@ class Transformation:
     #: break it where the range clips. Frozen on the row for the downstream
     #: judge; the interface itself draws nothing from it.
     reversible: bool = False
+
+    #: The schema of the properties the algorithm must declare. Core defines
+    #: none: a datatype package sets one (typically on the base class its
+    #: algorithms share), and its fields are the package's vocabulary. ``None``
+    #: means no property is required, and none may be declared.
+    Properties: type[BaseModel] | None = None
+
+    #: The declared property values, keyed by the ``Properties`` field names.
+    properties: dict[str, Any] = {}
+
+    @classmethod
+    def declared_properties(cls) -> dict[str, Any]:
+        """Validate the class-level ``properties`` against the ``Properties`` schema.
+
+        A class-level check: it needs no configuration, so it can run when the
+        algorithm is discovered, before any run. The class-level values are
+        the ones that hold for the default parameters; see
+        :meth:`properties_for` for a configured transformation.
+
+        Returns:
+            The validated properties, as the schema dumps them; empty when the
+            algorithm has no ``Properties`` schema.
+
+        Raises:
+            ValueError: If properties are declared without a schema, if a
+                declared property is not in the schema, or if the values fail
+                it (a required property missing, a value of the wrong type).
+        """
+        return cls._validated_properties(cls.properties)
+
+    @classmethod
+    def property_values(cls, params: dict[str, Any]) -> dict[str, Any]:
+        """Return the property values for these parameters, before validation.
+
+        The hook a package overrides when a property depends on a parameter
+        (a property that holds only in one mode, for example). The default is
+        the class-level ``properties``, whatever the parameters. An override
+        reads only parameters that cannot be swept: it may be given the
+        configured entry before its sweeps are expanded.
+
+        Args:
+            params: The transformation's parameters (no job keys).
+
+        Returns:
+            The property values, validated by :meth:`properties_for`.
+        """
+        del params
+        return dict(cls.properties)
+
+    @classmethod
+    def properties_for(cls, params: dict[str, Any]) -> dict[str, Any]:
+        """Validate the property values of a configured transformation.
+
+        Args:
+            params: The transformation's parameters (no job keys).
+
+        Returns:
+            :meth:`property_values` for these parameters, validated against
+            the ``Properties`` schema; empty when there is no schema.
+
+        Raises:
+            ValueError: If the values fail the schema (see
+                :meth:`declared_properties`).
+        """
+        return cls._validated_properties(cls.property_values(params))
+
+    @classmethod
+    def _validated_properties(cls, values: dict[str, Any]) -> dict[str, Any]:
+        """Validate property values against the ``Properties`` schema.
+
+        Args:
+            values: The property values to validate.
+
+        Returns:
+            The validated values, as the schema dumps them; empty when there
+            is no schema and no value.
+
+        Raises:
+            ValueError: If values are given without a schema, if one is not
+                in the schema, or if they fail it.
+        """
+        if cls.Properties is None:
+            if values:
+                raise ValueError(
+                    f"{cls.algorithm}: declares properties {sorted(values)} but has no "
+                    "`Properties` schema to validate them"
+                )
+            return {}
+        unknown = sorted(set(values) - set(cls.Properties.model_fields))
+        if unknown:
+            raise ValueError(
+                f"{cls.algorithm}: unknown properties {unknown}; {cls.Properties.__name__} declares "
+                f"{sorted(cls.Properties.model_fields)}"
+            )
+        try:
+            validated = cls.Properties.model_validate(values)
+        except ValidationError as exc:
+            raise ValueError(f"{cls.algorithm}: invalid properties for {cls.Properties.__name__}: {exc}") from exc
+        return validated.model_dump()
 
     def __init__(self, config: dict[str, Any] | None = None):
         """Build the transformation from a resolved configuration.
@@ -236,9 +347,8 @@ class Transformation:
             return dict(given)
         # The config schema also carries the job-entry keys (name, type, seed,
         # storage, columns); only the algorithm's own parameters reach the row.
-        job_keys = ("name", "type", "seed", "storage", "columns")
         validated = config_type.model_validate(given)
-        return {k: v for k, v in validated.model_dump().items() if k not in job_keys}
+        return {k: v for k, v in validated.model_dump().items() if k not in JOB_KEYS}
 
     def rngs(self, keys: list[str]) -> list[np.random.Generator] | None:
         """Yield one generator per output, seeded by seed, params and parent id(s).
@@ -275,14 +385,16 @@ class Transformation:
 
         Returns:
             A dictionary with ``algorithm``, ``family``, ``arity``,
-            ``reversible``, ``params``, ``seed``, ``tool_model`` and
-            ``target_model`` (models lowered to their ``name``).
+            ``reversible``, ``properties`` (for these parameters, see
+            :meth:`properties_for`), ``params``, ``seed``, ``tool_model``
+            and ``target_model`` (models lowered to their ``name``).
         """
         return {
             "algorithm": self.algorithm,
             "family": self._family(),
             "arity": self.arity,
             "reversible": self.reversible,
+            "properties": self.properties_for(self.params),
             "params": dict(self.params),
             "seed": self.seed,
             "tool_model": getattr(self.tool_model, "name", None),

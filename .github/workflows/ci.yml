@@ -1,10 +1,14 @@
 name: CI
 
+# Pull requests build the docs; the site is published only from main (after a merge, or by hand).
 on:
   pull_request:
     branches:
     - main
     - dev
+  push:
+    branches:
+    - main
   workflow_dispatch:
 
 # Cancel in-progress runs when a newer commit is pushed to the same PR.
@@ -111,15 +115,47 @@ jobs:
   test-packaging:
     runs-on: ubuntu-24.04
     steps:
+      # Full history and tags: the wheels get their real version, which the
+      # minimum versions between packages are checked against.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
       - uses: ./.github/actions/setup
 
       - name: Packaging tests with Nox
         run: TQDM_DISABLE=1 uv run --frozen nox -s test_packaging
 
+  # Strict docs build on every run, with the test reports the site links to; publishes nothing.
+  docs:
+    runs-on: ubuntu-24.04
+    needs: [test-coverage]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pytest-results
+          path: docs/reports/pytest
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pytest-coverage
+          path: docs/reports/htmlcov
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pytest-coverage-json
+          path: docs/reports
+
+      - name: Build Docs
+        run: uv run --frozen nox -s docs_build
+
   pages:
     runs-on: ubuntu-24.04
     needs: [test-coverage]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
     steps:

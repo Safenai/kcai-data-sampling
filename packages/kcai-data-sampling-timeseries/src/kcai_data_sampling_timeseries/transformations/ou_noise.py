@@ -11,24 +11,24 @@ from kcai_data_sampling_timeseries.transformations._checks import require_window
 from kcai_data_sampling_timeseries.transformations._noise import apply_noise, require_generators
 
 
-def draw_ou_noise(rng: np.random.Generator, length: int, channels: int, sigma: float, theta: float) -> np.ndarray:
-    """A stationary Ornstein-Uhlenbeck path, sampled exactly at every step.
+def draw_ou_noise(
+    rngs: list[np.random.Generator], length: int, channels: int, sigma: float, theta: float
+) -> np.ndarray:
+    """Stationary Ornstein-Uhlenbeck paths, sampled exactly at every step.
 
     ``n[0] ~ N(0, sigma²)`` and ``n[t] = a n[t-1] + sigma sqrt(1 - a²) z[t]``
     with ``a = exp(-theta)``: the path reverts to 0 at rate ``theta`` per step
     and keeps a stationary standard deviation ``sigma``.
 
-    This is the noise model for **one** window, drawn from that window's own
-    generator. ``ou_noise`` is the batch side: it checks the batch, calls this
-    function once per window with that window's generator (so a window's noise
-    never depends on the batch it lands in), and applies the result additively
-    or multiplicatively. The two are kept apart so that the model (the
-    step-by-step recursion) can be read and checked on its own, without the
-    batch code around it. ``length`` is any number of steps: a window's, or a
-    whole series'.
+    This is the noise model. Each window draws from its own generator, so its
+    noise never depends on the batch it lands in; the recursion over the steps
+    then runs once for all the windows. ``ou_noise`` is the batch side: it
+    checks the batch, and applies the noise additively or multiplicatively.
+    The two are kept apart so that the model can be read and checked on its
+    own. ``length`` is any number of steps: a window's, or a whole series'.
 
     Args:
-        rng: The window's generator.
+        rngs: One generator per window.
         length: Number of steps ``W``.
         channels: Number of channels ``C``.
         sigma: Stationary standard deviation.
@@ -36,15 +36,15 @@ def draw_ou_noise(rng: np.random.Generator, length: int, channels: int, sigma: f
             correlation time in steps.
 
     Returns:
-        ``(W, C)`` array.
+        ``(B, W, C)`` array, one path per generator and channel.
     """
     a = np.exp(-theta)
-    shocks = rng.standard_normal((length, channels))
-    path = np.empty((length, channels))
-    path[0] = sigma * shocks[0]
+    shocks = np.stack([rng.standard_normal((length, channels)) for rng in rngs])
+    path = np.empty_like(shocks)
+    path[:, 0] = sigma * shocks[:, 0]
     step = sigma * np.sqrt(1.0 - a * a)
     for t in range(1, length):
-        path[t] = a * path[t - 1] + step * shocks[t]
+        path[:, t] = a * path[:, t - 1] + step * shocks[:, t]
     return path
 
 
@@ -56,7 +56,7 @@ def ou_noise(
     A mean-reverting random walk: the noise wanders away from 0 and is pulled
     back at rate ``theta``, so successive steps are correlated over about
     ``1 / theta`` steps, like a slowly fluctuating sensor offset. Each window
-    and channel draws its own stationary path. The support is **causal**: the
+    and channel draws its own stationary path. The dependence is **causal**: the
     noise at a step depends on the draws up to that step.
 
     Args:
@@ -78,5 +78,5 @@ def ou_noise(
     require_windows(xs, "ou_noise")
     require_generators(xs, rngs, "ou_noise")
     _, w, c = xs.shape
-    noise = np.stack([draw_ou_noise(rng, w, c, sigma, theta) for rng in rngs]) if len(xs) else np.zeros_like(xs)
+    noise = draw_ou_noise(rngs, w, c, sigma, theta) if len(xs) else np.zeros_like(xs)
     return apply_noise(xs, noise, mode)

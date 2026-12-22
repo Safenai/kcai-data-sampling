@@ -50,6 +50,11 @@ class AlbuSpec:
             family) or ``None`` (shape-preserving).
         pinned: Upstream-only kwargs fixed by this table (shape-affecting
             knobs like ``keep_size=True``), not exposed in the config.
+        grouped: Upstream kwargs that take a mapping, built from flat
+            exposed parameters: upstream name → {upstream key: exposed
+            parameter}. ``Downscale``'s ``interpolation_pair`` is
+            ``{"downscale": ..., "upscale": ...}`` upstream and two enums
+            here, so each stays a plain config field.
     """
 
     source: str
@@ -57,6 +62,7 @@ class AlbuSpec:
     params: dict[str, Param] = field(default_factory=dict)
     geometry: str | None = None
     pinned: dict[str, Any] = field(default_factory=dict)
+    grouped: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
 #: Friendly names for the cv2 interpolation and border codes the geometric
@@ -64,6 +70,9 @@ class AlbuSpec:
 #: name and the engine maps it back (``enum_maps`` on the generated class).
 _INTERPOLATION = {"nearest": 0, "bilinear": 1, "bicubic": 2, "area": 3, "lanczos": 4}
 _BORDER_MODE = {"constant": 0, "replicate": 1, "reflect": 2, "wrap": 3, "reflect_101": 4}
+#: ``Downscale``'s resize steps also accept OpenCV's exact variants:
+#: ``nearest_exact`` enlarges like PIL's nearest and box filters.
+_RESIZE_INTERPOLATION = {**_INTERPOLATION, "nearest_exact": 6}
 
 TRANSFORM_SPECS: dict[str, AlbuSpec] = {
     # --- dihedral ---
@@ -227,6 +236,14 @@ TRANSFORM_SPECS: dict[str, AlbuSpec] = {
         family="compression",
         params={
             "scale_range": Param(kind="range_pair_float", default=(0.25, 0.25), bounds=(0.0, 1.0)),
+            "downscale_interpolation": Param(kind="enum", default="nearest", choices=_RESIZE_INTERPOLATION),
+            "upscale_interpolation": Param(kind="enum", default="nearest", choices=_RESIZE_INTERPOLATION),
+        },
+        grouped={
+            "interpolation_pair": {
+                "downscale": "downscale_interpolation",
+                "upscale": "upscale_interpolation",
+            },
         },
     ),
     # --- geometric: shape-changing, Tier-B restores the input shape ---

@@ -48,6 +48,34 @@ class LowPassTransformationConfig(TransformationConfig):
         return self
 
 
+class HighPassTransformationConfig(TransformationConfig):
+    """Configuration of the ``high_pass`` transformation.
+
+    Attributes:
+        cutoff: Highest frequency removed, in cycles per step, in ``(0, 0.5)``,
+            or a ``SweepConfig`` expanding it. ``0.5`` is refused: it would
+            remove every frequency.
+    """
+
+    type: Literal["high_pass"] = "high_pass"
+    cutoff: float | SweepConfig = Field(
+        description="Highest frequency removed, cycles per step in (0, 0.5); a SweepConfig expands it.",
+    )
+
+    @model_validator(mode="after")
+    def _parameter_bounds(self) -> Self:
+        """Enforce the cutoff range on the value or the sweep.
+
+        Returns:
+            The validated config.
+
+        Raises:
+            ValueError: If ``cutoff`` leaves ``(0, 0.5)``.
+        """
+        self._check_parameter_bounds("cutoff", minimum=0, maximum=NYQUIST, exclusive_min=True, exclusive_max=True)
+        return self
+
+
 class AddSinusoidTransformationConfig(TransformationConfig):
     """Configuration of the ``add_sinusoid`` transformation.
 
@@ -56,8 +84,11 @@ class AddSinusoidTransformationConfig(TransformationConfig):
             ``(0, 0.5]``, or a sweep.
         amplitude: Peak amplitude in the units of the signal, ``>= 0``, or a
             sweep.
-        phase: Phase at the window's first step, in radians (default 0), or a
+        phase: Phase at step 0 of the clock, in radians (default 0), or a
             sweep.
+        clock: ``window`` (default): ``t`` counts from each window's first
+            step. ``series``: ``t`` counts on the series clock
+            (``t0_series + start_window``), so overlapping windows agree.
     """
 
     type: Literal["add_sinusoid"] = "add_sinusoid"
@@ -69,7 +100,11 @@ class AddSinusoidTransformationConfig(TransformationConfig):
     )
     phase: float | SweepConfig = Field(
         default=0.0,
-        description="Phase at the window's first step, radians; a SweepConfig expands it.",
+        description="Phase at step 0 of the clock, radians; a SweepConfig expands it.",
+    )
+    clock: Literal["window", "series"] = Field(
+        default="window",
+        description="Where t counts from: each window's first step, or the series clock (t0_series + start_window).",
     )
 
     @model_validator(mode="after")
@@ -94,11 +129,18 @@ class DriftTransformationConfig(TransformationConfig):
     Attributes:
         slope: Change added per step, in the units of the signal, any sign,
             or a sweep.
+        clock: ``window`` (default): the ramp starts at 0 on each window's
+            first step. ``series``: it counts on the series clock
+            (``t0_series + start_window``), so overlapping windows agree.
     """
 
     type: Literal["drift"] = "drift"
     slope: float | SweepConfig = Field(
         description="Change added per step in signal units, any sign; a SweepConfig expands it.",
+    )
+    clock: Literal["window", "series"] = Field(
+        default="window",
+        description="Where the ramp counts from: each window's first step, or the series clock.",
     )
 
 
@@ -106,8 +148,6 @@ class LevelShiftTransformationConfig(TransformationConfig):
     """Configuration of the ``level_shift`` transformation.
 
     The offset applies to the whole window: there is no position parameter.
-    A break at a given step will come from a ``support`` common to all
-    transformations.
 
     Attributes:
         offset: Change of level, in the units of the signal, any sign, or a
@@ -244,6 +284,10 @@ class ImpulseNoiseTransformationConfig(TransformationConfig):
         amplitude: Size of a spike, ``>= 0`` (signal units when additive, a
             relative change when multiplicative), or a sweep.
         mode: ``additive`` (default) or ``multiplicative``.
+        clock: ``window`` (default): each window draws its own spikes.
+            ``series``: the spikes are drawn by position on the series clock
+            (``t0_series + start_window``), per series, so overlapping
+            windows agree.
     """
 
     type: Literal["impulse_noise"] = "impulse_noise"
@@ -253,6 +297,10 @@ class ImpulseNoiseTransformationConfig(TransformationConfig):
     amplitude: float | SweepConfig = Field(description="Size of a spike, >= 0; a SweepConfig expands it.")
     mode: Literal["additive", "multiplicative"] = Field(
         default="additive", description="additive: x + n; multiplicative: x * (1 + n)."
+    )
+    clock: Literal["window", "series"] = Field(
+        default="window",
+        description="Where the spikes are drawn: per window, or by position on the series clock, per series.",
     )
 
     @model_validator(mode="after")
@@ -276,11 +324,19 @@ class JitterTransformationConfig(TransformationConfig):
     Attributes:
         sigma: Standard deviation of the added noise, in the units of the
             signal, ``>= 0``, or a sweep.
+        clock: ``window`` (default): each window draws its own noise.
+            ``series``: the noise is drawn by position on the series clock
+            (``t0_series + start_window``), per series, so overlapping
+            windows agree.
     """
 
     type: Literal["jitter"] = "jitter"
     sigma: float | SweepConfig = Field(
         description="Noise standard deviation in signal units, >= 0; a SweepConfig expands it.",
+    )
+    clock: Literal["window", "series"] = Field(
+        default="window",
+        description="Where the noise is drawn: per window, or by position on the series clock, per series.",
     )
 
     @model_validator(mode="after")

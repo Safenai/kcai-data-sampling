@@ -2,8 +2,8 @@
 
 The surface: ``parse_args`` understands ``-p``/``--process-config``;
 ``execute`` runs each YAML with a mocked ``run`` and honors ``--save-config``;
-a YAML parse error or a missing config file is tolerated (logged, returned),
-not raised; ``run`` itself guards the empty config and the registry-resolved
+a YAML parse error, a missing config file or a refused configuration is
+logged and exits with code 1, without a traceback; ``run`` itself guards the empty config and the registry-resolved
 dataloader/transformation types with the registered ``ValueError``s.
 """
 
@@ -11,6 +11,7 @@ from pathlib import Path
 
 from kcai_data_sampling_job import cli as job_cli
 from kcai_data_sampling_job.cli import execute, parse_args, run
+from pydantic import ValidationError
 import pytest
 import yaml
 
@@ -69,32 +70,102 @@ def test_execute_save_config_writes_the_resolved_config(monkeypatch, tmp_path: P
     assert yaml.safe_load(save_path.read_text()) == {"compute": {"progress_bar": False}}
 
 
-def test_execute_tolerates_a_missing_config_file(monkeypatch, tmp_path: Path) -> None:
-    """A nonexistent config file is logged and skipped, never raised.
+def test_execute_exits_on_a_missing_config_file(monkeypatch, tmp_path: Path, caplog) -> None:
+    """A nonexistent config file is logged and exits with code 1, before ``run``.
 
-    dqm-ml's graceful shape: the CLI reports and returns so a user's typo does
-    not explode mid-command.
+    The CLI reports the missing path without a traceback, and the non-zero exit
+    code lets a script or a CI step see the failure.
     """
     calls: list[dict] = []
     monkeypatch.setattr(job_cli, "run", lambda config: calls.append(config))
 
-    execute(["-p", str(tmp_path / "absent.yaml")])
+    with pytest.raises(SystemExit) as exit_info:
+        execute(["-p", str(tmp_path / "absent.yaml")])
+    assert exit_info.value.code == 1
+    assert "Config file does not exist" in caplog.text
     assert calls == []
 
 
-def test_execute_tolerates_a_yaml_parse_error(monkeypatch, tmp_path: Path) -> None:
-    """A malformed YAML is logged and returns without calling ``run``.
+def test_execute_exits_on_a_yaml_parse_error(monkeypatch, tmp_path: Path, caplog) -> None:
+    """A malformed YAML is logged and exits with code 1, without calling ``run``.
 
     An unclosed bracket parses as a ``YAMLError``; the CLI catches it, prints
-    the error, and stops — no ``run``, no raise.
+    the error, and exits with code 1 — no ``run``, no traceback.
     """
     bad_path = tmp_path / "bad.yaml"
     bad_path.write_text("[[[]\n  still_open\n$%^@#\n")
     calls: list[dict] = []
     monkeypatch.setattr(job_cli, "run", lambda config: calls.append(config))
 
-    execute(["-p", str(bad_path)])
+    with pytest.raises(SystemExit) as exit_info:
+        execute(["-p", str(bad_path)])
+    assert exit_info.value.code == 1
+    assert "Failed to parse job configuration" in caplog.text
     assert calls == []
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [("", "an empty file"), ("# only a comment\n", "an empty file"), ("- a\n- b\n", "a list"), ("job\n", "a str")],
+)
+def test_execute_exits_on_a_config_that_is_not_a_mapping(
+    monkeypatch, tmp_path: Path, caplog, text: str, found: str
+) -> None:
+    """Valid YAML that is not a mapping is logged and exits with code 1, without calling ``run``."""
+    config_path = tmp_path / "cfg.yaml"
+    config_path.write_text(text)
+    calls: list[dict] = []
+    monkeypatch.setattr(job_cli, "run", lambda config: calls.append(config))
+
+    with pytest.raises(SystemExit) as exit_info:
+        execute(["-p", str(config_path)])
+    assert exit_info.value.code == 1
+    assert f"must be a mapping of keys, got {found}" in caplog.text
+    assert calls == []
+
+
+def test_execute_reports_a_refused_config_without_a_traceback(tmp_path: Path, caplog) -> None:
+    """A config refused at load exits with code 1 and logs only the reasons.
+
+    ``horizontal_flip`` declares no ``window_consistent``, so requiring it
+    refuses the config; the log names the transformation and why, without
+    pydantic's error type or documentation link.
+    """
+    config = build_config(
+        loaders=[build_loader(parquet_path="missing.parquet")],
+        output_path=str(tmp_path / "ledger.parquet"),
+        samples_dir=str(tmp_path / "s"),
+        transformations=[{"name": "mirror", "type": "horizontal_flip"}],
+    )
+    config["operations"]["requires"] = {"properties": {"window_consistent": True}}
+    config_path = write_yaml(tmp_path / "cfg.yaml", config)
+
+    with pytest.raises(SystemExit) as exit_info:
+        execute(["-p", str(config_path)])
+
+    assert exit_info.value.code == 1
+    assert "mirror (horizontal_flip): does not declare 'window_consistent'" in caplog.text
+    assert "[type=" not in caplog.text
+    assert "For further information" not in caplog.text
+
+
+def test_execute_strips_pydantic_details_quoting_a_list(tmp_path: Path, caplog) -> None:
+    """An input with brackets leaves nothing of pydantic's details in the message."""
+    config = {
+        "operations": {"requires": {"properties": {"window_consistent": [1, 2]}}, "transformations": []},
+    }
+    with pytest.raises(SystemExit):
+        execute(["-p", str(write_yaml(tmp_path / "cfg.yaml", config))])
+
+    assert "invalid required value [1, 2]" in caplog.text
+    assert "Input should be a valid boolean\n" in caplog.text
+    assert "input_type" not in caplog.text
+
+
+def test_run_still_raises_the_validation_error() -> None:
+    """``run`` keeps raising for Python callers: only the CLI turns it into a message."""
+    with pytest.raises(ValidationError, match="unknown property 'window_consistant'"):
+        run({"operations": {"requires": {"properties": {"window_consistant": True}}, "transformations": []}})
 
 
 def test_run_guards_the_empty_config() -> None:

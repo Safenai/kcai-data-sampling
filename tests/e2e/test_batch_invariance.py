@@ -19,7 +19,7 @@ from tests.utils.configs import build_config, build_loader
 
 #: The three knobs, dqm-ml-style stress matrix against the 8-row selection.
 LOAD_SIZES = (4, 8)
-TRANSFORM_SIZES = (4, 8)
+TRANSFORM_SIZES = (1, 3, 8)
 FLUSH_SIZES = (1, 100)
 BASELINE = (8, 8, 100)
 
@@ -31,7 +31,7 @@ def _run_combo(raw_bytes_data, root: Path, *, load: int, transform: int, flush: 
         raw_bytes_data: The raw-bytes parquet fixture path.
         root: Output root for this run.
         load: ``load_batch_size`` (loader chunk size).
-        transform: ``transform_batch_size`` (runner chunk size).
+        transform: ``transform_batch_size`` (samples per ``apply`` call).
         flush: ``flush_batch_size`` (writer buffer bound).
 
     Returns:
@@ -60,7 +60,7 @@ def _payloads_by_name(root: Path) -> dict[str, bytes]:
 def test_batch_knobs_do_not_change_the_ledger_or_payloads(raw_bytes_data, tmp_path) -> None:
     """Every knob combination replays the baseline output byte-for-byte.
 
-    The full 2x2x2 matrix is compared against the ``<8, 8, 100>`` baseline:
+    The full matrix is compared against the ``<8, 8, 100>`` baseline:
     the summary, the exact ledger parquet bytes, and the exact PNG file bytes
     (name + contents) must not move.
     """

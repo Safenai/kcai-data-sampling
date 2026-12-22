@@ -4,6 +4,8 @@
 
 The algorithm writes one method, ``apply``, on a **batch**: an array of shape
 ``(B, *sample)`` in, the same shape out, computed as one array operation.
+``apply_batch`` is what calls it: a datatype package overrides it when its
+algorithms need more from the batch than the array (its columns, for example).
 ``x'`` lives in the same space as ``x`` — its shape and its range of values —
 a contract that is what keeps ``δ = x' - x`` defined. The shape is checked
 here. The range is the selection's, handed to ``transform`` by the runner: an
@@ -45,6 +47,22 @@ class UnaryTransformation(Transformation):
         """
         raise NotImplementedError
 
+    def apply_batch(self, batch: Batch) -> np.ndarray:
+        """Call ``apply`` on one batch: the hook between the batch and the array math.
+
+        The default hands ``apply`` the sample stack and one generator per row.
+        A datatype package overrides it to pass more of the batch to its
+        algorithms (for example, values read from ``batch.columns``); the shape
+        check, the range handling and the outputs stay in :meth:`transform`.
+
+        Args:
+            batch: The decoded sample batch.
+
+        Returns:
+            The transformed stack ``(B, *sample)``.
+        """
+        return self.apply(batch.data, self.rngs(batch.ids))
+
     @override
     def transform(self, batch: Batch, value_range: tuple[float, float] | None = None) -> list[Output]:
         """Transform one batch into one ``Output`` per row.
@@ -62,7 +80,7 @@ class UnaryTransformation(Transformation):
                 left the declared value range.
         """
         xs = batch.data
-        out = self.apply(xs, self.rngs(batch.ids))
+        out = self.apply_batch(batch)
         if out.shape != xs.shape:
             raise ValueError(
                 f"{self.algorithm} changed the sample space: {xs.shape[1:]} → {out.shape[1:]}. "

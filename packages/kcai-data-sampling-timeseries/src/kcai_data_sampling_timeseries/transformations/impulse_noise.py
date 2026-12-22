@@ -9,6 +9,7 @@ import numpy as np
 
 from kcai_data_sampling_timeseries.transformations._checks import require_windows
 from kcai_data_sampling_timeseries.transformations._noise import apply_noise, require_generators
+from kcai_data_sampling_timeseries.transformations._positional import positional_uniforms
 
 
 def draw_impulse_noise(
@@ -51,7 +52,7 @@ def impulse_noise(
 
     Most steps are untouched; a few, about ``rate * W`` per window and
     channel, jump by ``±amplitude``, like glitches of an acquisition chain.
-    Each window and channel draws its own spikes. The support is
+    Each window and channel draws its own spikes. The dependence is
     **pointwise**: the noise at a step depends on that step's draw only.
 
     Args:
@@ -74,4 +75,41 @@ def impulse_noise(
     require_generators(xs, rngs, "impulse_noise")
     _, w, c = xs.shape
     noise = np.stack([draw_impulse_noise(rng, w, c, rate, amplitude) for rng in rngs]) if len(xs) else np.zeros_like(xs)
+    return apply_noise(xs, noise, mode)
+
+
+def impulse_noise_on_clock(
+    xs: np.ndarray, rate: float, amplitude: float, keys: list[list[int]], origins: np.ndarray, mode: str = "additive"
+) -> np.ndarray:
+    """Add (or multiply by) isolated spikes drawn by position on the series clock.
+
+    The same noise model as :func:`impulse_noise` (each step and channel hit
+    with probability ``rate``, by ``±amplitude``), but whether a step is hit
+    and its sign depend only on the channel's key (its series and channel) and
+    on the absolute step: two windows of one series get the same spikes on the
+    steps they share, so the result is window-consistent.
+
+    Args:
+        xs: Batch of windows shaped ``(B, W, C)``, floating point.
+        rate: Probability of a spike at each step, in ``[0, 1]``.
+        amplitude: Size of a spike, ``>= 0``.
+        keys: Per window, one positional key per channel (see
+            :func:`~kcai_data_sampling_timeseries.transformations._positional.positional_uniforms`).
+        origins: Each window's first step on the clock, shape ``(B,)``.
+        mode: ``additive`` or ``multiplicative``.
+
+    Returns:
+        The noisy batch, same shape and dtype.
+
+    Raises:
+        ValueError: If ``xs`` is not a floating-point ``(B, W, C)`` stack, if
+            there is not exactly one key per window and channel, or if
+            ``mode`` is unknown.
+    """
+    require_windows(xs, "impulse_noise")
+    if len(keys) != len(xs):
+        raise ValueError(f"impulse_noise: expected one key per window, got {len(keys)} for {len(xs)}")
+    _, w, c = xs.shape
+    u = positional_uniforms(keys, origins, w, c, draws=2)
+    noise = np.where(u[..., 0] < rate, amplitude * np.where(u[..., 1] < 0.5, -1.0, 1.0), 0.0)
     return apply_noise(xs, noise, mode)

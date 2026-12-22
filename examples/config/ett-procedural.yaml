@@ -33,6 +33,9 @@ operations:
         range: [0.03, 0.09]
         samples: 3
         mode: even
+    - name: high_pass  # 0.03 removes the mean and the slow change over the week, keeps the daily cycle and faster
+      type: high_pass
+      cutoff: 0.03
     - name: cycling_6h  # a 6-hour oscillation of 1 °C
       type: add_sinusoid
       frequency: 0.1666667

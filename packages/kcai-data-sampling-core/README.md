@@ -37,16 +37,51 @@ values are resolved once, when the config is expanded. Exactly one of
 
 ```yaml
 fraction: {range: [0.3, 0.5], samples: 3}               # linspace, ends included: 0.3, 0.4, 0.5
-fraction: {range: [0.3, 0.5], samples: 3, mode: random} # 3 uniform draws from compute.seed
+fraction: {range: [0.3, 0.5], samples: 3, mode: random} # 3 uniform draws from compute.seed and the parameter's name
 fraction: {range: [0.3, 0.5], step: 0.1}                # 0.3, 0.4, 0.5: up to the bound, a partial step dropped
 sigma: {values: [0.001, 0.01, 0.1]}                     # as listed, in that order (no range)
 ```
 
 The values are kept as computed, to 12 significant digits, which drops the
 float noise of the arithmetic (`0.30000000000000004` becomes `0.3`) without
-collapsing small values. `round: n` rounds them to `n` decimals instead. A
+collapsing small values. `round: n` rounds them to `n` decimals instead. Values
+that become equal, after `round` or because the parameter takes integers only, run
+once, with a warning. A
 parameter's bounds are checked on the whole sweep: its range, or every listed
 value.
+
+## Required properties
+
+A datatype package can make its methods declare **properties** (a
+`Properties` schema on the base class its methods share; each method fills
+`properties`). Core defines none: the
+[time-series package](https://safenai.github.io/kcai-data-sampling/packages/kcai-data-sampling-timeseries.html), for instance,
+declares `window_consistent`. The registry refuses a method whose
+declaration does not pass its package's schema, and every ledger row records
+the declared values in its `properties` column (not part of the output `id`).
+
+`operations.requires` lists the property values every transformation of the
+job must declare:
+
+```yaml
+operations:
+  requires:
+    properties:
+      window_consistent: true
+  transformations: [...]
+```
+
+The check runs when the configuration is loaded, before anything runs. A
+property must be declared by an installed package, and its value must have the
+property's type (`true`, not `"true"`). A transformation that does not meet
+the requirement refuses the configuration, with one line per transformation
+and the reason; a method whose package does not declare the property cannot
+guarantee it, so it is refused too. When changing one parameter with a fixed
+set of choices (a `Literal` field of the method's config) would meet the
+requirement, the line suggests it (`to meet it, set clock: 'series'`): the
+suggestion is computed with the method's own `property_values`, so it is never
+out of step with what the method declares. A requirement is not negotiable:
+there is no option to run without it. Without `requires`, nothing is checked.
 
 ## Install
 
@@ -85,7 +120,8 @@ to; otherwise the role decides.
 What you must **not** declare is the regime — augmentation or corruption. It
 is a statement about the information a *task* needs, so it is judged
 *downstream*, against that task, not asserted about your own algorithm. The one
-effect you do declare is `reversible`.
+effect you do declare is `reversible`, plus the **properties** your package
+requires, if it requires any (see `properties` below).
 
 Transformations listed together are applied **independently** to the same source
 sample, not chained.
@@ -169,6 +205,38 @@ The flags are declarations, and the base enforces every one of them:
   and the resolved parameters — so a given sample draws the same value regardless
   of batch size or where it lands in the run. Use it rather than a global
   generator, and you get reproducibility for free.
+- **`properties`** — the values your package requires every method to declare,
+  if it requires any (see [Required properties](#required-properties)). Such a
+  package gives its methods a shared base class that sets the `Properties`
+  schema: subclass that base instead of `UnaryTransformation`, and fill
+  `properties`. In the time-series package, the base is
+  `TimeSeriesTransformation`:
+
+  ```python
+  class LevelShift(TimeSeriesTransformation):
+      algorithm = "level_shift"
+      Config = LevelShiftTransformationConfig
+      properties = {"window_consistent": True}
+  ```
+
+  The registry refuses a method whose `properties` miss a required value, use
+  a name the schema does not declare, or have the wrong type, so every run
+  fails until the declaration is fixed. A property is a claim about what your
+  method does: check it with a test (the time-series package checks
+  `window_consistent: True` against the method's actual output). The values
+  are recorded on every output row, and users can require them.
+
+  When a property depends on a parameter (it holds in one mode only), override
+  the class method `property_values(params)`: the class-level `properties`
+  hold for the default parameters, and the override returns the values for
+  the given ones, still validated against the schema. Read only parameters
+  that cannot be swept: requirements are checked before sweeps are expanded.
+
+  ```python
+  @classmethod
+  def property_values(cls, params):
+      return {**cls.properties, "window_consistent": params.get("clock") == "series"}
+  ```
 
 `apply` must return **one output per input in the same shape**. If your map
 changes the sample space, the base refuses it — because `δ = x' - x` has to stay
@@ -200,11 +268,38 @@ own package. Second, **`kcai-data-sampling-core` never grows an algorithm or an
 IO plugin.** If your code needs a library, that library is a dependency of your
 package, not of the core.
 
+**Your package can define its own properties.** If every method of your
+package must state something about itself, write the vocabulary as a pydantic
+schema, set it as `Properties` on a base class all your methods subclass, and
+let each method fill `properties`. Give the fields no default, so each method
+has to state them, and forbid extra fields:
+
+```python
+class TimeSeriesProperties(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    window_consistent: bool = Field(description="T(series[a:b]) == T(series)[a:b].")
+
+
+class TimeSeriesTransformation(UnaryTransformation):
+    Properties = TimeSeriesProperties
+```
+
+Core never names these properties: the registry validates each declaration
+against your schema, the ledger records the values, and `operations.requires`
+accepts any property name an installed schema declares. A package without a
+`Properties` schema declares nothing, and a method that declares `properties`
+without one is refused.
+
 ### 4. Writing a model adapter
 
 An adapter is recognised by shape: a non-empty `name`, plus the method its role
 needs — `grad` for a target, `inpaint` for a tool. `name` is yours to choose and
 is what your config refers to.
+
+To follow the job's `compute.device`, give the constructor a `device` parameter:
+it receives `"cpu"` or `"cuda"`. The method gets numpy arrays and returns numpy
+arrays, so moving the data to the device and back is the adapter's work.
 
 Three routes, from least ceremony to owning your own name:
 

@@ -44,8 +44,9 @@ by the consumers of this engine, in code or across jobs.
 - independent: applied to the same source sample, without feeding another
   transformation's output; that is what a list of transformations means
 - output `id`: the derived, deterministic handle of one generated sample, a hash
-  of the other fields of the output except the sample itself (parent,
-  algorithm, family, arity, reversible, resolved parameters, seed, models);
+  of the other fields of the output except the sample itself and the declared
+  properties (parent, algorithm, family, arity, reversible, resolved
+  parameters, seed, models);
   lineage joins on it
 
 ## What separates the three families is the role of the model in computing the output
@@ -172,6 +173,141 @@ only the meaning of the annotation gives the second.
 Only the unary interface, x ↦ x′, is implemented: one output per input sample,
 same shape and value range as the input.
 
+## Time series: the sample is a window
+
+| Term | What it is | Who fixes it |
+| --- | --- | --- |
+| series | one whole recording: T steps over C channels, one row of the input table | the data |
+| window | W consecutive steps of one series, over its selected channels: one sample, `(W, C)` | the data selection |
+| channels | which channels of the series a window holds; a transformation transforms every channel it receives | the data selection |
+
+A window is one sample, not a set of linked samples: the link between its steps
+is internal, like the link between the channels of an RGB image. Its axes are
+named `(time, channel)`, and it has no value range: a signal is unbounded, so
+outputs are neither clipped nor refused on range. B windows of one series are
+still a batch, not a sample.
+
+### Samples are cut, not given
+
+The task fixes what a window is for, and where its label comes from:
+
+| Task | The sample is | The label is | When a sample is transformed |
+| --- | --- | --- | --- |
+| classification | a window | an annotation, outside the signal | the label is kept, updated or changed, as the use case needs |
+| forecasting | the history: the last W steps before the forecast | the next steps of the same series, inside the signal, read after the window | the history only; the true future is read from the series, never transformed |
+| anomaly detection | a window, normal or abnormal | missing: a record rarely holds a labelled anomaly | a fault creates the label: its type, size and position are the transformation's algorithm and parameters |
+
+Whether a transformation plays harmless variability or a fault is a choice of
+the use case, not a property of the transformation: the same `jitter` is normal
+variability for a detector and a degraded history for a forecaster.
+
+Windows overlap and follow time: training and test windows are split in time,
+never at random.
+
+### How windows are cut
+
+| `windows.mode` | Declares | Neighbouring windows |
+| --- | --- | --- |
+| `consecutive` | `window` (W), `stride` (default W) | share W − `stride` steps: `stride: 1` slides, `stride` = W tiles the series |
+| `independent` | `window` (W), `n_windows` per series, `non_overlap`, `seed` | drawn per series from `seed` and the series id; share no step with `non_overlap: true` |
+
+Overlap is a property of the data selection: the transformation only ever sees
+windows.
+
+### The key: where a window comes from
+
+Each window carries its key, in steps of its series:
+
+| Field | Level | Answers |
+| --- | --- | --- |
+| `series_id` | series | same recording? |
+| `t0_series` | series | where the series starts on a clock shared by all series (only with the loader's `t0_column`) |
+| `source_channels` | window | which channels of the series the window holds, by index (only with a `channels` selection) |
+| `start_window`, `end_window` | window | first and last step of the window in its series, inclusive |
+
+The window's `id` is an opaque hash of (series, start, end): nothing is read
+from it.
+
+### Relations between windows: computed, never stored
+
+| Relation | Computed from the key | Bias if ignored |
+| --- | --- | --- |
+| same series | equal `series_id` | leakage when splitting by window; an inflated number of samples (pseudo-replication) |
+| overlap | same series, max(0, min(e₁, e₂) − max(s₁, s₂) + 1) shared steps | correlated samples counted as independent |
+| order, lag | same series, s₂ > e₁: window 1 precedes window 2 by s₂ − e₁ − 1 steps; adjacent when the lag is 0 | training on the future of the test set |
+| simultaneity | two series, the intervals `t0_series` + [s, e] intersect | one event seen by two sensors, once in training and once in test |
+
+### Window consistency: do transformed windows still agree?
+
+Each window is transformed on its own. A transformation T is
+**window-consistent** when transforming a window gives the same values as
+transforming the whole series and cutting the window out:
+
+    T(series[a:b]) == T(series)[a:b]      for every window [a, b)
+
+Then overlapping windows agree on the steps they share, and adjacent windows
+join as the record does. It is a property of the transformation and its
+parameters, for windows of the same series; two different transformations have
+no reason to agree. Every time-series algorithm declares it as the property
+`window_consistent` (see [properties and requirements](#properties-and-requirements)).
+
+What a transformation reads of time decides it:
+
+| Term | What it is |
+| --- | --- |
+| `clock: window` (default) | time starts again at each window's first step, and each window draws its own noise: a fault that starts with every sample |
+| `clock: series` | time is the step on the **series clock**, `t0_series + start_window +` the step in the window, and random draws are read at that position: every window that holds a step gets the same value there |
+| dependence | which input steps one output step reads: **pointwise** (that step only), **causal** (that step and the earlier ones), **global** (the whole window) |
+
+| Window-consistent | Algorithms |
+| --- | --- |
+| always | `level_shift` |
+| with `clock: series` | `drift`, `add_sinusoid`, `jitter`, `impulse_noise` |
+| no: causal or global dependence, or noise drawn per window | `low_pass`, `high_pass`, `colored_noise`, `ou_noise`, `garch_noise` |
+
+The [continuity notebook](examples/notebooks/timeseries-continuity.ipynb)
+checks it on real data: the overlap gap, the largest difference between two
+transformed windows on the steps they share, is 0 for a window-consistent
+transformation.
+
+## Properties and requirements
+
+| Term | What it is | Who fixes it |
+| --- | --- | --- |
+| property | a guarantee about the outputs, declared by the algorithm in the vocabulary of its data type: `window_consistent` for time series | the algorithm; the vocabulary, its package |
+| requirement | the property values every transformation of a job must declare | the user configuration, `operations.requires` |
+
+A property is a fact about the code, not a judgement: the regime is judged
+against a task, a property holds whatever the task. Core defines no property;
+each data-type package defines its own, and the time-series package is the only
+one that does so far. A property can depend on the parameters:
+`window_consistent` is true for `drift` only with `clock: series`.
+
+- **declared**: an algorithm that forgets a property of its package, misspells
+  it or gives it the wrong type is refused when the algorithms are loaded;
+- **recorded**: every output carries the values of its transformation, in
+  `properties`; they are not part of the output `id`, which says what was done,
+  not what the code guarantees about it;
+- **required**: a requirement is checked when the configuration is loaded,
+  before anything runs.
+
+```yaml
+operations:
+  requires:
+    properties:
+      window_consistent: true
+```
+
+| The configuration is refused when | Example |
+| --- | --- |
+| a transformation does not meet the requirement | `drift` with `clock: window`; the refusal suggests the parameter that would meet it, `clock: series` |
+| a transformation's package does not declare the property | `horizontal_flip`: an image algorithm cannot guarantee continuity between windows |
+| no installed package declares the property | a typo, `window_consistant` |
+| the value has the wrong type | `"true"`, a string, instead of `true` |
+
+A requirement is not negotiable: there is no option to run without it. Without
+`requires`, nothing is checked, and each output still records its properties.
+
 ## What one output carries, and what it does not
 
 One output = one generated sample. It carries everything that produced it, and
@@ -181,10 +317,10 @@ nothing else:
 | --- | --- |
 | the sample | `x` (x′, in memory) |
 | lineage | `parent_id` |
-| algorithm (declared, frozen) | `algorithm`, `family`, `arity`, `reversible` |
+| algorithm (declared, frozen) | `algorithm`, `family`, `arity`, `reversible`, `properties` |
 | replay | `params`, `seed` |
 | models | `tool_model`, `target_model` (name, or `NULL`) |
-| identity | `id`: a hash of the fields above except `x`, derived |
+| identity | `id`: a hash of the fields above except `x` and `properties`, derived |
 
 Every `NULL` is an assertion: no seed, nothing was drawn; no `target_model`, not
 adversarial.

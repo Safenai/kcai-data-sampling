@@ -91,8 +91,8 @@ The job writes a metadata-only ledger and content-addressed payload images:
 
 - `examples/outputs/comma10k/ledger.parquet` — one row per generated sample;
   the generator columns are `selection`, `dataloader`, `parent_id`, `id`,
-  `algorithm`, `family`, `arity`, `reversible`, `params`, `seed`,
-  `tool_model`, `target_model`, `artifact`.
+  `algorithm`, `family`, `arity`, `reversible`, `properties`, `params`,
+  `seed`, `tool_model`, `target_model`, `artifact`.
 - `examples/outputs/comma10k/payloads/` — one PNG per `artifact` entry.
 
 Inspect the ledger with pyarrow (no pandas needed):
@@ -176,6 +176,23 @@ stays free of their dependencies. Each has its own umbrella extra:
 
   One-week windows of the oil temperature are cut from the two transformers,
   and each output is written as a `.npy` file (`payload_format: npy`).
+
+  Each time-series method declares whether windows transformed separately stay
+  continuous with each other (`window_consistent`), and the ledger records it.
+  To make it a condition of the run, add `requires: {properties:
+  {window_consistent: true}}` to `operations`: a configuration with a method
+  that does not meet it is refused before anything runs. See the
+  [time-series package page](packages/kcai-data-sampling-timeseries.md) and
+  the [core package page](packages/kcai-data-sampling-core.md).
+
+  Two shipped configs show it: the first is refused and says which parameter
+  would fix it, the second applies the fix and runs (walkthrough and expected
+  output: [try it from the terminal](packages/kcai-data-sampling-timeseries.md#try-it-from-the-terminal)):
+
+  ```bash
+  kcai-data-sampling process -p examples/config/ett-continuity-refused.yaml   # refused, exit code 1
+  kcai-data-sampling process -p examples/config/ett-continuity-accepted.yaml  # runs
+  ```
 
   A demo of two use cases, forecasting and anomaly detection, on the same data:
 

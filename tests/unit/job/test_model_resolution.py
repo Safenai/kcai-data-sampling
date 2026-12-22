@@ -25,6 +25,8 @@ is exercised here too — a class and a factory constructed with
 """
 
 import json
+import sys
+from types import SimpleNamespace
 
 from kcai_data_sampling_core.models.config import JobConfig
 from kcai_data_sampling_core.utils.registry import PluginLoadedRegistry, get_transformations_registry, register_model
@@ -460,3 +462,59 @@ def test_cli_run_generative_with_injected_stub(monkeypatch, raw_bytes_data, tmp_
     assert set(cols["reversible"]) == {False}
     assert set(cols["seed"]) == {None}
     assert all(json.loads(p) == {"top": 8, "left": 12, "height": 16, "width": 8} for p in cols["params"])
+
+
+class _DeviceTool(StubTool):
+    """A tool whose constructor takes a ``device``."""
+
+    def __init__(self, device: str = "untouched") -> None:
+        super().__init__()
+        self.device = device
+
+
+def _fake_torch(monkeypatch: pytest.MonkeyPatch, *, gpu: bool | None) -> None:
+    """Make torch importable with or without a GPU, or missing (``None``)."""
+    monkeypatch.setattr(cli.importlib.util, "find_spec", lambda name: None if gpu is None else object())
+    if gpu is not None:
+        monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: gpu)))
+
+
+@pytest.mark.parametrize(
+    ("device", "gpu", "expected"),
+    [
+        ("auto", True, "cuda"),
+        ("auto", False, "cpu"),
+        ("auto", None, "cpu"),
+        ("cpu", True, "cpu"),
+        ("cuda", True, "cuda"),
+        ("cuda", None, "cuda"),
+    ],
+)
+def test_compute_device_reaches_a_model_that_takes_one(monkeypatch, device, gpu, expected) -> None:
+    """The constructor gets a concrete device, never ``auto``."""
+    _fake_torch(monkeypatch, gpu=gpu)
+    validated = _validated(monkeypatch, models={"m": {"type": "dev"}}, adapters={"dev": _DeviceTool})
+    assert cli._build_models(validated, device)["m"].device == expected
+
+
+def test_cuda_without_a_gpu_is_refused(monkeypatch) -> None:
+    """An explicit ``cuda`` never falls back to the CPU silently."""
+    _fake_torch(monkeypatch, gpu=False)
+    validated = _validated(monkeypatch, models={"m": {"type": "dev"}}, adapters={"dev": _DeviceTool})
+    with pytest.raises(ValueError, match=r"compute\.device is 'cuda' but torch finds no GPU"):
+        cli._build_models(validated, "cuda")
+
+
+def test_device_in_the_model_params_wins(monkeypatch) -> None:
+    """A model's own ``params.device`` is kept as written."""
+    _fake_torch(monkeypatch, gpu=True)
+    models = {"m": {"type": "dev", "params": {"device": "cuda:1"}}}
+    validated = _validated(monkeypatch, models=models, adapters={"dev": _DeviceTool})
+    assert cli._build_models(validated, "cpu")["m"].device == "cuda:1"
+
+
+def test_model_without_a_device_argument_is_built_with_a_warning(monkeypatch, caplog) -> None:
+    """``cuda`` cannot apply to such a model: it is built as before, and reported."""
+    validated = _validated(monkeypatch, models={"m": {"type": "stub"}}, adapters={"stub": StubTool})
+    assert isinstance(cli._build_models(validated, "cuda")["m"], StubTool)
+    assert "model 'm' takes no 'device' argument" in caplog.text

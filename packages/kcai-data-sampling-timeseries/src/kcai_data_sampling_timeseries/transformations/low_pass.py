@@ -15,7 +15,7 @@ def low_pass(xs: np.ndarray, cutoff: float) -> np.ndarray:
 
     The filter is an ideal (brick-wall) one, computed with a real FFT along the
     time axis of each window: the components at or below ``cutoff`` are kept
-    unchanged, the others are set to zero. Its support is **global**: the output
+    unchanged, the others are set to zero. Its dependence is **global**: the output
     at one step depends on the whole window, so a window cut elsewhere gives a
     different result.
 

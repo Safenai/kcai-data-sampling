@@ -1,8 +1,7 @@
 """Semantics of the ``level_shift`` transformation.
 
 Every step of every channel moves by ``offset``: the whole window, no position
-parameter (a break at a given step will come from a ``support`` common to all
-transformations). The window space (shape, dtype) never changes, and nothing is
+parameter. The window space (shape, dtype) never changes, and nothing is
 clipped since a series has no value range. The class comes from
 ``kcai_data_sampling_timeseries.api.transformations``.
 """
@@ -54,6 +53,7 @@ def test_declaration() -> None:
         "family": "procedural",
         "arity": "unary",
         "reversible": False,
+        "properties": {"window_consistent": True},
         "params": {"offset": -0.2},
         "seed": None,
         "tool_model": None,

@@ -134,7 +134,41 @@ def test_sweep_bounds_reports_the_interval() -> None:
     assert sweep.bounds == (2.0, 5.0)
 
 
-def test_coerce_to_field_casts_integers_for_int_accepting_fields() -> None:
-    """A union accepting ``int`` receives an int; a float-only field does not."""
-    assert _coerce_to_field(2.9, int | float) == 2
-    assert _coerce_to_field(2.9, float) == 2.9
+@pytest.mark.parametrize(
+    ("annotation", "value", "expected"),
+    [(int | SweepConfig, 2.9, 2), (float | SweepConfig, 2.0, 2.0)]
+    + [(float | int | SweepConfig, 2.9, 2.9), (float | int | SweepConfig, 2.0, 2)],
+    ids=["integers only", "floats only", "both, with decimals", "both, whole"],
+)
+def test_coerce_to_field_drops_decimals_for_integer_fields_only(annotation, value: float, expected: float) -> None:
+    """A field that also takes floats keeps the decimals of a swept value."""
+    coerced = _coerce_to_field(value, annotation)
+    assert (type(coerced), coerced) == (type(expected), expected)
+
+
+@pytest.mark.parametrize(
+    ("swept", "expected"),
+    [
+        ({"top": {"range": [0, 2], "samples": 6}}, [0, 1, 2]),
+        ({"fraction": {"range": [0.5, 0.52], "samples": 5, "round": 2}}, [0.5, 0.51, 0.52]),
+    ],
+    ids=["integers", "round"],
+)
+def test_a_swept_value_runs_once(swept: dict, expected: list, caplog) -> None:
+    """Values that become equal give one transformation, and a warning says how many are left."""
+    config = CropResizeTransformationConfig(name="crop", type="crop_resize", **{"fraction": 0.5, **swept})
+    (name,) = swept
+    assert [getattr(variant, name) for variant in expand_sweeps(config)] == expected
+    assert f"crop: the sweep of {name} gives 3 distinct values" in caplog.text
+
+
+def test_random_sweeps_of_two_parameters_are_independent() -> None:
+    """Each parameter has its own draws, which another sweep does not move."""
+    sweep = {"range": [0, 1000], "samples": 4, "mode": "random"}
+
+    def drawn(name: str, **swept: dict) -> set[int]:
+        config = CropResizeTransformationConfig(type="crop_resize", fraction=0.5, **swept)
+        return {getattr(variant, name) for variant in expand_sweeps(config, seed=0)}
+
+    assert drawn("top", top=sweep, left=sweep).isdisjoint(drawn("left", top=sweep, left=sweep))
+    assert drawn("top", top=sweep, left=sweep) == drawn("top", top=sweep)

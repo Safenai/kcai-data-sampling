@@ -1,0 +1,46 @@
+# Requiring continuity between windows, refused: this configuration does NOT
+# run. It requires every transformation to be window-consistent (overlapping
+# windows agree on the steps they share), and three of them are not. The
+# refusal names each one, and says which parameter would fix it when there is
+# one. The fixed version is ett-continuity-accepted.yaml.
+# Data: python scripts/fetch_ett_sample.py (ETTh1 + ETTh2, hourly, CC BY-ND 4.0:
+# never commit the generated windows).
+#   kcai-data-sampling process -p examples/config/ett-continuity-refused.yaml
+dataloaders:
+  loaders:
+    - name: ett_ot
+      type: timeseries_parquet
+      path: examples/data/ett_sample/series.parquet
+      id_column: series_id
+      values_column: values
+      channels: [6]  # OT only
+      load_batch_size: 64
+      windows:
+        mode: consecutive
+        window: 168  # one week
+        stride: 24  # one day: consecutive windows share 144 hours
+
+operations:
+  requires:
+    properties:
+      window_consistent: true  # checked when the configuration is loaded
+  outputs:
+    path: examples/outputs/ett-continuity-refused/{selection}/ledger.parquet
+    write_samples: true
+    samples_dir: examples/outputs/ett-continuity-refused/{selection}/payloads
+    payload_format: npy
+    include: [series_id, start_window, end_window]
+  transformations:
+    - name: degradation  # refused: the ramp restarts at 0 in each window
+      type: drift
+      slope: 0.0001
+    - name: probe_noise  # refused: each window draws its own noise
+      type: jitter
+      sigma: 0.3
+      seed: 0
+    - name: smoothing  # refused: the filter reads the whole window, no parameter fixes it
+      type: low_pass
+      cutoff: 0.03
+    - name: recalibration  # accepted: one constant offset is always window-consistent
+      type: level_shift
+      offset: 0.5

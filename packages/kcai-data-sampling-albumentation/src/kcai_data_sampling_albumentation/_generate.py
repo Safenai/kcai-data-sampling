@@ -180,10 +180,11 @@ def _field_block(name: str, param: Param) -> str:
     # ``...`` (Ellipsis) marks an upstream-required parameter (``random_crop``'s
     # ``height``/``width``): the schema leaves it required, so omit ``default=``.
     default_line = "" if param.default is ... else f"        default={_default_literal(param.default, param.kind)},\n"
+    sweep = "; a SweepConfig expands it" if "SweepConfig" in annotation else "; cannot be swept"
     return (
         f"    {name}: {annotation} = Field(\n"
         f"{default_line}"
-        f'        description="{name} ({param.kind}); a SweepConfig expands it.",\n'
+        f'        description="{name} ({param.kind}){sweep}.",\n'
         f"    )\n"
     )
 
@@ -314,6 +315,12 @@ def _render_class(type_name: str, spec: AlbuSpec) -> str:
     if spec.pinned:
         pinned = ", ".join(f"{_literal(k)}: {_literal(v)}" for k, v in spec.pinned.items())
         lines.append(f"\n    pinned = {{{pinned}}}\n")
+    if spec.grouped:
+        lines.append("\n    grouped = {\n")
+        for upstream, members in spec.grouped.items():
+            inner = ", ".join(f"{_literal(k)}: {_literal(v)}" for k, v in members.items())
+            lines.append(f"        {_literal(upstream)}: {{{inner}}},\n")
+        lines.append("    }\n")
     lines.append(_render_enum_maps(spec))
     return "".join(lines)
 

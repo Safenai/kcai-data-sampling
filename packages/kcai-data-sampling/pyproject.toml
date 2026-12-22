@@ -31,12 +31,12 @@ notebooks = [
     "ultralytics",
 ]
 
-job = ["kcai-data-sampling-job"]
-images = ["kcai-data-sampling-images"]
-fgsm = ["kcai-data-sampling-fgsm"]
-lama = ["kcai-data-sampling-lama"]
-albumentation = ["kcai-data-sampling-albumentation"]
-timeseries = ["kcai-data-sampling-timeseries"]
+job = ["kcai-data-sampling-job>=0.8.3.dev0"]
+images = ["kcai-data-sampling-images>=0.8.3.dev0"]
+fgsm = ["kcai-data-sampling-fgsm>=0.8.3.dev0"]
+lama = ["kcai-data-sampling-lama>=0.8.3.dev0"]
+albumentation = ["kcai-data-sampling-albumentation>=0.8.3.dev0"]
+timeseries = ["kcai-data-sampling-timeseries>=0.8.3.dev0"]
 
 all = ["kcai-data-sampling[notebooks, job, images, fgsm, lama, albumentation, timeseries]"]
 

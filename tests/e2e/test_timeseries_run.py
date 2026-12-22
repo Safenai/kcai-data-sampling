@@ -36,8 +36,9 @@ TRANSFORMATIONS = [
 ]
 ETT_SELECTION = "ett_ot"
 ETT_CONFIGS = ("procedural", "forecasting", "noises", "anomaly")
-NINE_ALGORITHMS = {
+ALL_ALGORITHMS = {
     "low_pass",
+    "high_pass",
     "add_sinusoid",
     "jitter",
     "drift",
@@ -48,10 +49,10 @@ NINE_ALGORITHMS = {
     "impulse_noise",
 }
 EXPECTED_BY_CONFIG = {
-    "procedural": {"low_pass", "add_sinusoid", "jitter"},
+    "procedural": {"low_pass", "high_pass", "add_sinusoid", "jitter"},
     "forecasting": {"jitter", "low_pass"},
     "noises": {"colored_noise", "ou_noise", "garch_noise", "impulse_noise"},
-    "anomaly": NINE_ALGORITHMS,
+    "anomaly": ALL_ALGORITHMS - {"high_pass"},
 }
 
 
@@ -239,8 +240,10 @@ def test_independent_selection_is_reproducible(series_parquet: Path, tmp_path: P
 def test_series_that_cannot_be_windowed_abort_above_the_failure_rate(series_parquet: Path, tmp_path: Path) -> None:
     """1 failed series out of 4 is above the default ``max_failure_rate``."""
     windows = {"mode": "independent", "window": 32, "n_windows": 2, "seed": 0}
+    config = _config(series_parquet, tmp_path, windows)
+    config["errors"] = {"timeseries": {"on_invalid_series": "silent_fail"}}
     with pytest.raises(RuntimeError, match="1/4 rows failed"):
-        _execute_config(_config(series_parquet, tmp_path, windows), tmp_path)
+        _execute_config(config, tmp_path)
 
 
 def test_batch_knobs_do_not_change_the_ledger_or_payloads(series_parquet: Path, tmp_path: Path) -> None:
@@ -322,10 +325,40 @@ def test_shipped_ett_config_runs_through_yaml(name: str, ett_runs: dict[str, Pat
     assert payload.dtype == np.float64
 
 
-def test_all_nine_entry_points_are_reached_through_config(ett_runs: dict[str, Path]) -> None:
+def test_all_entry_points_are_reached_through_config(ett_runs: dict[str, Path]) -> None:
     """The union of the shipped ETT ledgers covers every registered algorithm."""
     union = set()
     for name in ETT_CONFIGS:
         table = pq.read_table(ett_runs[name] / ETT_SELECTION / "ledger.parquet", columns=["algorithm"])
         union.update(table["algorithm"].to_pylist())
-    assert union == NINE_ALGORITHMS
+    assert union == ALL_ALGORITHMS
+
+
+def test_series_clock_makes_overlapping_windows_agree(series_parquet: Path, tmp_path: Path) -> None:
+    """With ``clock: series``, windows that overlap get the same values on their shared steps.
+
+    Windows of 32 steps every 16 overlap by 16 steps. On the series clock the
+    drift agrees there; on each window's own clock (the default) it does not.
+    The ledger records ``window_consistent`` for each clock.
+    """
+    transformations = [
+        {"name": f"drift_{clock}", "type": "drift", "slope": 0.5, "clock": clock} for clock in ("window", "series")
+    ]
+    config = _config(series_parquet, tmp_path, transformations=transformations, include=["series_id", "start_window"])
+    _execute_config(config, tmp_path)
+    by_clock: dict[str, dict[tuple[str, int], np.ndarray]] = {"window": {}, "series": {}}
+    for row in _ledger(tmp_path):
+        clock = json.loads(row["params"])["clock"]
+        assert json.loads(row["properties"])["window_consistent"] is (clock == "series")
+        payload = np.load(tmp_path / SELECTION / row["artifact"], allow_pickle=False)
+        by_clock[clock][(row["series_id"], row["start_window"])] = payload
+    overlap = CONSECUTIVE["window"] - CONSECUTIVE["stride"]
+    for clock, windows in by_clock.items():
+        pairs = [
+            (windows[key], windows[(key[0], key[1] + CONSECUTIVE["stride"])])
+            for key in windows
+            if (key[0], key[1] + CONSECUTIVE["stride"]) in windows
+        ]
+        assert pairs
+        agree = [np.allclose(first[-overlap:], second[:overlap]) for first, second in pairs]
+        assert all(agree) if clock == "series" else not any(agree)

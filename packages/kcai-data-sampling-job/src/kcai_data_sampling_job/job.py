@@ -2,17 +2,19 @@
 
 Streaming contract: the job decodes one
 ``load_batch_size`` chunk into an in-memory selection, runs each configured
-transformation over the chunk through the runner, encodes the payloads (in
-memory, buffered by the writers) as it goes, buffers the metadata rows, and
-drops the chunk. Any batching here
-changes nothing in the output (unary partition invariance; n-ary pairing is
-chunk-local).
+transformation over the chunk through the runner, ``transform_batch_size``
+samples at a time, encodes the payloads (in memory, buffered by the writers) as
+it goes, buffers the metadata rows, and drops the chunk. Batching never changes
+the rows nor their order. It does not change the values either, except that a
+model may round differently from one batch size to another.
 
 A row per output: every transformation is applied independently to the same
 chunk, and each output is its own row — there is no chain and no intermediate
 stage between the source sample and the output.
 """
 
+from fractions import Fraction
+from itertools import chain
 import json
 import logging
 from typing import Any, cast
@@ -26,6 +28,7 @@ from kcai_data_sampling_core.utils.runner import TransformationRunner
 
 from kcai_data_sampling_job.dataloaders import DataLoader
 from kcai_data_sampling_job.dataloaders import DataSelection as SourceSelection
+from kcai_data_sampling_job.dataloaders.errors import add_skip_hint, errors_section
 
 logger = logging.getLogger(__name__)
 
@@ -40,12 +43,17 @@ GENERATOR_COLUMNS = (
     "family",
     "arity",
     "reversible",
+    "properties",
     "params",
     "seed",
     "tool_model",
     "target_model",
     "artifact",
 )
+
+
+class OutputCountError(ValueError):
+    """A unary transformation did not give one output per sample."""
 
 
 class SamplingJob:
@@ -58,7 +66,7 @@ class SamplingJob:
         payload_writer: Writer that encodes each output to a payload file.
         ledger_writer: Writer that persists the metadata-only rows.
         errors: The merged error policy for the transformations interface.
-        transform_batch_size: Target ``(B, *sample)`` handed to apply.
+        transform_batch_size: Number of samples handed to ``apply`` at once.
     """
 
     def __init__(
@@ -69,7 +77,7 @@ class SamplingJob:
         ledger_writer: Any | None = None,
         errors: ErrorsConfig | None = None,
         progress_bar: bool = True,
-        transform_batch_size: int | None = None,
+        transform_batch_size: int = 1,
         include_columns: list[str] | None = None,
         exclude_columns: list[str] | None = None,
     ):
@@ -82,8 +90,8 @@ class SamplingJob:
             ledger_writer: The ledger (parquet) writer, or ``None``.
             errors: Merged interface error policy.
             progress_bar: Show tqdm progress bars.
-            transform_batch_size: Target transform batch; ``None`` defaults
-                to each loader's ``load_batch_size``.
+            transform_batch_size: Number of samples handed to a transformation
+                at once, capped by each loader's ``load_batch_size``.
             include_columns: Source columns to pass through to the ledger
                 (wildcards ok); ``None`` passes nothing unless
                 ``exclude_columns`` is set.
@@ -101,6 +109,9 @@ class SamplingJob:
         self.exclude_columns = exclude_columns
         self._passed_column_names: list[str] | None = None
         self._passed_column_names_available: tuple[str, ...] | None = None
+        self._errors_section = "images"
+        self._nb_transformed = 0
+        self._nb_transform_failures = 0
 
     def run(self) -> dict[str, int]:
         """Run the job over every selection of every loader.
@@ -113,55 +124,118 @@ class SamplingJob:
             RuntimeError: If a selection's failure rate exceeds
                 ``errors.max_failure_rate``.
         """
+        try:
+            return self._run_selections()
+        except BaseException:
+            for writer in (self.payload_writer, self.ledger_writer):
+                if writer is not None:
+                    writer.abort()
+            raise
+
+    def _run_selections(self) -> dict[str, int]:
+        """Process every selection, and flush the writers after each one.
+
+        Returns:
+            The number of emitted output rows per selection name; a selection
+            whose file does not exist is not in it.
+
+        Raises:
+            FileNotFoundError: If no selection has its file.
+        """
         summary: dict[str, int] = {}
         from tqdm import tqdm
 
-        selections = [s for loader in self.dataloaders.values() for s in loader.get_selections()]
+        selections = [
+            (errors_section(loader), s) for loader in self.dataloaders.values() for s in loader.get_selections()
+        ]
 
         selection_iter = tqdm(selections, desc="selection", position=0) if self.progress_bar else selections
 
-        for selection in selection_iter:
-            selection.bootstrap(None)
-
-            batches_iter = (
-                tqdm(
-                    selection,
-                    desc="batches",
-                    position=1,
-                    leave=False,
-                    total=selection.get_nb_batches(),
-                )
-                if self.progress_bar
-                else selection
-            )
-
-            row_count = 0
-            for batch in batches_iter:
-                row_count += self._process_batch(selection, batch)
-
-            self._check_failure_rate(selection)
-
-            if self.payload_writer is not None:
-                self.payload_writer.flush()
-            if self.ledger_writer is not None:
-                self.ledger_writer.flush()
-            summary[selection.name] = row_count
-            logger.info(
-                "Selection '%s': %s output rows, %s payload files",
-                selection.name,
-                row_count,
-                (self.payload_writer and "enabled") or "disabled",
-            )
+        for section, selection in selection_iter:
+            self._errors_section = section
+            if self._open(selection):
+                summary[selection.name] = self._run_selection(selection)
+        if selections and not summary:
+            raise FileNotFoundError("no loader has its Parquet file: nothing was processed")
         return summary
+
+    def _run_selection(self, selection: SourceSelection) -> int:
+        """Process every batch of an open selection, then flush the writers.
+
+        Args:
+            selection: The selection, already open.
+
+        Returns:
+            The number of emitted output rows.
+        """
+        from tqdm import tqdm
+
+        self._nb_transformed = self._nb_transform_failures = 0
+        self._stop_above_failure_rate(selection)
+        if self.ledger_writer is not None and self.transformations:
+            self.ledger_writer.add_rows(selection.name, [])  # no row may follow
+        batches_iter = (
+            tqdm(
+                selection,
+                desc="batches",
+                position=1,
+                leave=False,
+                total=selection.get_nb_batches(),
+            )
+            if self.progress_bar
+            else selection
+        )
+
+        row_count = 0
+        for batch in batches_iter:
+            row_count += self._process_batch(selection, batch)
+
+        counts = self._stop_above_failure_rate(selection, final=True)
+        if counts:
+            logger.warning("selection '%s': %s; they are skipped", selection.name, counts)
+
+        for writer in (self.payload_writer, self.ledger_writer):
+            if writer is not None:
+                writer.flush()
+        logger.info(
+            "Selection '%s': %s output rows, %s payload files",
+            selection.name,
+            row_count,
+            (self.payload_writer and "enabled") or "disabled",
+        )
+        return row_count
+
+    def _open(self, selection: SourceSelection) -> bool:
+        """Open a selection's dataset.
+
+        Args:
+            selection: The selection to open.
+
+        Returns:
+            ``False`` when its file does not exist and is to be skipped.
+
+        Raises:
+            FileNotFoundError: If its file does not exist, under ``fail_fast``.
+        """
+        try:
+            selection.bootstrap(None)
+        except FileNotFoundError as error:
+            if self.errors.actions(self._errors_section)["on_file_not_found"] == "fail_fast":
+                add_skip_hint(error, "such loaders", "errors.tabular.on_file_not_found")
+                raise
+            logger.warning("selection '%s' skipped, file not found: %s", selection.name, error)
+            return False
+        return True
 
     def _process_batch(self, selection: SourceSelection, batch: Batch) -> int:
         """Run every transformation independently over one decoded batch.
 
-        The loop is **sample-major**: for each source row, every configured
-        transformation (one instance per swept value, in config order) is
-        applied, chunked into groups of ``transform_batch_size`` so only a
-        bounded number of variants of one row lives in memory at a time.
-        Non-swept transformations are a single-variant case of the same loop.
+        The batch is cut into groups of at most ``transform_batch_size``
+        samples of one shape, and each transformation (one instance per swept
+        value, in config order) runs on a whole group. The ledger rows are in
+        the order of the samples, then in config order: they depend neither on
+        the group size nor on how the shapes are mixed. A group's outputs are
+        held in memory together.
 
         Args:
             selection: The source selection the batch came from.
@@ -170,77 +244,125 @@ class SamplingJob:
         Returns:
             The number of output rows emitted for this chunk.
         """
+        self._stop_above_failure_rate(selection)
         runner = TransformationRunner(batch)
-        chunk = self.transform_batch_size or len(self.transformations) or 1
-        pending: list[dict[str, Any]] = []
+        rows: list[list[dict[str, Any]]] = [[] for _ in range(len(batch))]
         passed = self._passed_rows(batch)
 
-        count = 0
-        for i in range(len(batch)):
-            count += self._process_row(selection, runner, batch.row(i), chunk, passed[i], pending)
+        for positions in batch.groups(self.transform_batch_size):
+            group = batch.take(positions)
+            failed: set[int] = set()
+            outputs = [
+                self._outputs_or_skip(runner, transformation, group, failed) for transformation in self.transformations
+            ]
+            self._nb_transformed += len(group)
+            self._nb_transform_failures += len(failed)
+            self._stop_above_failure_rate(selection)
+            for i, position in enumerate(positions):
+                rows[position] = [
+                    self._emit(selection, output, passed[position])
+                    for per_sample in outputs
+                    for output in per_sample[i]
+                ]
 
+        pending = list(chain.from_iterable(rows))
         if self.ledger_writer is not None and pending:
             self.ledger_writer.add_rows(selection.name, pending)
-        return count
+        return len(pending)
 
-    def _process_row(
+    def _outputs_or_skip(
         self,
-        selection: SourceSelection,
         runner: TransformationRunner,
-        row: Any,
-        chunk: int,
-        passed: dict[str, Any],
-        pending: list[dict[str, Any]],
-    ) -> int:
-        """Apply every transformation group to one source row.
-
-        Args:
-            selection: The source selection the batch came from.
-            runner: The row's transformation runner.
-            row: The single source row.
-            chunk: The ``transform_batch_size`` grouping.
-            passed: The row's ledger pass-through source values.
-            pending: The ledger rows accumulated for the chunk.
-
-        Returns:
-            The number of output rows emitted for this sample row.
-        """
-        count = 0
-        for start in range(0, len(self.transformations), chunk):
-            for transformation in self.transformations[start : start + chunk]:
-                count += self._apply_transformation(selection, runner, row, transformation, passed, pending)
-        return count
-
-    def _apply_transformation(
-        self,
-        selection: SourceSelection,
-        runner: TransformationRunner,
-        row: Any,
         transformation: Transformation,
-        passed: dict[str, Any],
-        pending: list[dict[str, Any]],
-    ) -> int:
-        """Emit every output of one transformation on one row.
+        group: Batch,
+        failed: set[int],
+        first: int = 0,
+    ) -> list[list[Output]]:
+        """Apply one transformation to a group, under ``on_transform_error``.
+
+        When it fails on several samples together, it runs again on each one
+        alone, so only the samples at fault are skipped.
 
         Args:
-            selection: The source selection the batch came from.
-            runner: The row's transformation runner.
-            row: The single source row.
+            runner: The batch's transformation runner.
             transformation: The transformation to apply.
-            passed: The row's ledger pass-through source values.
-            pending: The ledger rows accumulated for the chunk.
+            group: The samples to transform.
+            failed: Receives the positions of the samples it fails on.
+            first: The position of the group's first sample.
 
         Returns:
-            The number of outputs emitted for this transformation.
+            One list of outputs per sample of the group; empty for a sample
+            it fails on.
+
+        Raises:
+            Exception: The transformation's own error, under ``fail_fast``.
         """
-        count = 0
-        for output in runner.run(transformation, batch=row):
-            artifact = None
-            if self.payload_writer is not None:
-                artifact = self.payload_writer.add_payload(selection.name, output)
-            pending.append(self._row(selection.name, selection.dataset, output, artifact, passed))
-            count += 1
-        return count
+        try:
+            return self._outputs_per_sample(runner, transformation, group)
+        except OutputCountError:
+            raise
+        except Exception as error:
+            if self.errors.actions(self._errors_section)["on_transform_error"] == "fail_fast":
+                error.add_note(f"{transformation.algorithm} failed on {_some_ids(group)}.")
+                add_skip_hint(error, "such samples", f"errors.{self._errors_section}.on_transform_error")
+                raise
+            if len(group) == 1:
+                failed.add(first)
+                logger.warning("%s failed on %s, skipped: %s", transformation.algorithm, _some_ids(group), error)
+                return [[]]
+        return [
+            outputs
+            for i in range(len(group))
+            for outputs in self._outputs_or_skip(runner, transformation, group.slice(i, 1), failed, first + i)
+        ]
+
+    @staticmethod
+    def _outputs_per_sample(
+        runner: TransformationRunner, transformation: Transformation, group: Batch
+    ) -> list[list[Output]]:
+        """Apply one transformation to a group, keeping each sample's outputs apart.
+
+        A unary transformation gets the whole group and gives one output per
+        sample. An n-ary one gets one sample at a time: its pairing may give
+        any number of outputs.
+
+        Args:
+            runner: The batch's transformation runner.
+            transformation: The transformation to apply.
+            group: The samples to transform.
+
+        Returns:
+            One list of outputs per sample of the group, in order.
+
+        Raises:
+            OutputCountError: If a unary transformation did not give one
+                output per sample.
+        """
+        if transformation.arity == "n-ary":
+            return [runner.run(transformation, batch=group.slice(i, 1)) for i in range(len(group))]
+        outputs = runner.run(transformation, batch=group)
+        if len(outputs) != len(group):
+            raise OutputCountError(
+                f"{transformation.algorithm} gave {len(outputs)} outputs for {len(group)} samples; "
+                "a unary transformation gives one per sample."
+            )
+        return [[output] for output in outputs]
+
+    def _emit(self, selection: SourceSelection, output: Output, passed: dict[str, Any]) -> dict[str, Any]:
+        """Hand one output to the payload writer and build its ledger row.
+
+        Args:
+            selection: The source selection the output came from.
+            output: The generated output.
+            passed: The source row's ledger pass-through values.
+
+        Returns:
+            The output's ledger row.
+        """
+        artifact = None
+        if self.payload_writer is not None:
+            artifact = self.payload_writer.add_payload(selection.name, output)
+        return self._row(selection.name, selection.dataset, output, artifact, passed)
 
     def _passed_rows(self, batch: Batch) -> list[dict[str, Any]]:
         """The ledger pass-through source columns of a batch, per row.
@@ -281,7 +403,7 @@ class SamplingJob:
     ) -> dict[str, Any]:
         """Build one metadata-only ledger row from an output.
 
-        The 13 generator columns are fixed; ``passed`` source values are
+        The 14 generator columns are fixed; ``passed`` source values are
         appended without overwriting them (the source row id already lives in
         ``parent_id``).
 
@@ -305,6 +427,7 @@ class SamplingJob:
             "family": output.family,
             "arity": output.arity,
             "reversible": output.reversible,
+            "properties": json.dumps(output.properties, sort_keys=True, default=str),
             "params": json.dumps(output.params, sort_keys=True, default=str),
             "seed": output.seed,
             "tool_model": output.tool_model,
@@ -315,19 +438,58 @@ class SamplingJob:
             row.update({k: v for k, v in passed.items() if k not in row})
         return row
 
-    def _check_failure_rate(self, selection: SourceSelection) -> None:
-        """Abort when the selection's failure rate exceeds the policy.
+    def _stop_above_failure_rate(self, selection: SourceSelection, final: bool = False) -> str:
+        """Stop the job once too many of the selection's samples failed.
+
+        Before the end, the share lost is the one of the whole selection if
+        all that is left succeeds: the job stops as soon as it cannot end
+        within the limit, and never when it still can.
+
+        What fails at load is counted in rows of the source, and what fails
+        in a transformation in samples: one series gives many windows. The
+        second share applies to what the first one leaves. A sample counts
+        once, however many transformations fail on it.
 
         Args:
-            selection: The selection just processed.
+            selection: The selection being processed.
+            final: Whether every batch is processed.
+
+        Returns:
+            What failed, as text; empty when nothing did.
 
         Raises:
-            RuntimeError: If failures/samples exceed ``max_failure_rate``.
+            RuntimeError: If the share lost exceeds ``max_failure_rate``.
         """
         failures = int(getattr(selection, "failures", 0))
-        total = int(getattr(selection, "nb_samples", 0))
-        if total and failures / total > self.errors.max_failure_rate:
+        rows = int(getattr(selection, "nb_samples", 0))
+        if not failures and not self._nb_transform_failures:
+            return ""
+        # Exact fractions: 5 failures out of 100 are not above 0.05.
+        lost = Fraction(failures, rows) if rows else Fraction(0)
+        counts = f"{failures}/{rows} rows failed"
+        # A loader that does not give its number of samples is judged at the end.
+        samples = self._nb_transformed if final else getattr(selection, "max_samples", None)
+        if self._nb_transform_failures and samples is not None:
+            samples = max(samples, self._nb_transformed)
+            lost += (1 - lost) * Fraction(self._nb_transform_failures, samples)
+            counts += f" at load and {self._nb_transform_failures}/{samples} samples in a transformation"
+        if float(lost) > self.errors.max_failure_rate:
             raise RuntimeError(
-                f"selection '{selection.name}': {failures}/{total} rows failed, above the "
-                f"max_failure_rate {self.errors.max_failure_rate}"
+                f"selection '{selection.name}': {counts}, above the max_failure_rate {self.errors.max_failure_rate}"
             )
+        return counts
+
+
+def _some_ids(group: Batch) -> str:
+    """Name a group's samples by their ids, the first five at most.
+
+    Args:
+        group: The samples.
+
+    Returns:
+        The text, e.g. ``"sample 12"`` or ``"one of the samples 12, 13"``.
+    """
+    ids = [str(i) for i in group.ids]
+    if len(ids) == 1:
+        return f"sample {ids[0]}"
+    return f"one of the samples {', '.join(ids[:5])}{', ...' if len(ids) > 5 else ''}"
