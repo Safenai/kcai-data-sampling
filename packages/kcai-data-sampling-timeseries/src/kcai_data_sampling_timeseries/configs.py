@@ -48,6 +48,34 @@ class LowPassTransformationConfig(TransformationConfig):
         return self
 
 
+class HighPassTransformationConfig(TransformationConfig):
+    """Configuration of the ``high_pass`` transformation.
+
+    Attributes:
+        cutoff: Highest frequency removed, in cycles per step, in ``(0, 0.5)``,
+            or a ``SweepConfig`` expanding it. ``0.5`` is refused: it would
+            remove every frequency.
+    """
+
+    type: Literal["high_pass"] = "high_pass"
+    cutoff: float | SweepConfig = Field(
+        description="Highest frequency removed, cycles per step in (0, 0.5); a SweepConfig expands it.",
+    )
+
+    @model_validator(mode="after")
+    def _parameter_bounds(self) -> Self:
+        """Enforce the cutoff range on the value or the sweep.
+
+        Returns:
+            The validated config.
+
+        Raises:
+            ValueError: If ``cutoff`` leaves ``(0, 0.5)``.
+        """
+        self._check_parameter_bounds("cutoff", minimum=0, maximum=NYQUIST, exclusive_min=True, exclusive_max=True)
+        return self
+
+
 class AddSinusoidTransformationConfig(TransformationConfig):
     """Configuration of the ``add_sinusoid`` transformation.
 
@@ -120,8 +148,6 @@ class LevelShiftTransformationConfig(TransformationConfig):
     """Configuration of the ``level_shift`` transformation.
 
     The offset applies to the whole window: there is no position parameter.
-    A break at a given step will come from a ``support`` common to all
-    transformations.
 
     Attributes:
         offset: Change of level, in the units of the signal, any sign, or a

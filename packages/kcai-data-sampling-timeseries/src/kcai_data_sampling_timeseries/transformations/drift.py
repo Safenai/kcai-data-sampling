@@ -18,7 +18,7 @@ def drift(xs: np.ndarray, slope: float, origins: np.ndarray | None = None) -> np
     is 0 on the window's first step and ``slope * (W - 1)`` on its last, and
     two overlapping windows get different offsets on the steps they share.
     With the windows' positions on a series clock, they get the same offset on
-    every step they share. The support is **pointwise**: the added value at a
+    every step they share. The dependence is **pointwise**: the added value at a
     step depends on that step's position only.
 
     Args:

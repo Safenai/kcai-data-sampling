@@ -52,7 +52,7 @@ def impulse_noise(
 
     Most steps are untouched; a few, about ``rate * W`` per window and
     channel, jump by ``±amplitude``, like glitches of an acquisition chain.
-    Each window and channel draws its own spikes. The support is
+    Each window and channel draws its own spikes. The dependence is
     **pointwise**: the noise at a step depends on that step's draw only.
 
     Args:

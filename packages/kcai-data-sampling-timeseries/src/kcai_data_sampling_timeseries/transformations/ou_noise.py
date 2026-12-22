@@ -56,7 +56,7 @@ def ou_noise(
     A mean-reverting random walk: the noise wanders away from 0 and is pulled
     back at rate ``theta``, so successive steps are correlated over about
     ``1 / theta`` steps, like a slowly fluctuating sensor offset. Each window
-    and channel draws its own stationary path. The support is **causal**: the
+    and channel draws its own stationary path. The dependence is **causal**: the
     noise at a step depends on the draws up to that step.
 
     Args:

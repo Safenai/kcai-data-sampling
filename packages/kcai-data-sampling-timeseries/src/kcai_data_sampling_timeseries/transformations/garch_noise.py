@@ -61,7 +61,7 @@ def garch_noise(
 
     The noise has no memory of its sign but remembers its size: bursts of
     large values cluster in time, like a sensor or a market going through
-    agitated periods. Each window and channel draws its own path. The support
+    agitated periods. Each window and channel draws its own path. The dependence
     is **causal**: the noise at a step depends on the draws up to that step.
 
     Args:

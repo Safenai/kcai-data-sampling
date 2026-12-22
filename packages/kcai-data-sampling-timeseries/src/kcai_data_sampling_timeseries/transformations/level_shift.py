@@ -14,12 +14,9 @@ def level_shift(xs: np.ndarray, offset: float) -> np.ndarray:
     """Add ``offset`` to every step and every channel of each window.
 
     The whole window moves by ``offset``: a constant bias, such as a sensor
-    or calibration offset. Like every time-series transformation for now, it
-    acts on the whole sample. A break at a given step (zero before, ``offset``
-    after) will come from a ``support`` parameter common to all
-    transformations (an onset and a length on the series clock), not from a
-    position parameter of this one. The support is **pointwise**: the added
-    value at a step does not depend on any other step.
+    or calibration offset. Like every time-series transformation, it acts on
+    the whole window: there is no position parameter. The dependence is
+    **pointwise**: the added value at a step does not depend on any other step.
 
     Args:
         xs: Batch of windows shaped ``(B, W, C)``, floating point.

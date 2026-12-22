@@ -17,7 +17,7 @@ def jitter(xs: np.ndarray, sigma: float, rngs: list[np.random.Generator]) -> np.
     """Add independent ``N(0, sigma²)`` noise to every step and channel.
 
     Each window draws its noise from its own generator, so its output never
-    depends on the other windows of the batch. The support is **pointwise**:
+    depends on the other windows of the batch. The dependence is **pointwise**:
     the noise at a step is drawn for that step alone.
 
     Args:
