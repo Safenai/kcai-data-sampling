@@ -24,6 +24,8 @@ EXPECTED = {
     "add_sinusoid": {"window_consistent": False},
     "drift": {"window_consistent": False},
     "level_shift": {"window_consistent": True},
+    "hold": {"window_consistent": False},
+    "dropout": {"window_consistent": False},
     "jitter": {"window_consistent": False},
     "colored_noise": {"window_consistent": False},
     "ou_noise": {"window_consistent": False},

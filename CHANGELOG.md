@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Time-series faults with a position**: `hold` repeats the last value, `dropout` writes a constant, during `length` steps from `start`.
+- **`channels` on every time-series transformation**: transforms the listed channels of a window and keeps the others. Ids and values do not change without it.
+
 ## 0.8.3 (2026-12-17) — Time-series continuity, explicit errors, faster jobs
 
 ### Breaking changes

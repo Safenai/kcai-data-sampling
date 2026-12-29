@@ -40,3 +40,28 @@ def clock_steps(xs: np.ndarray, origins: np.ndarray | None) -> np.ndarray:
     if origins.shape != (xs.shape[0],):
         raise ValueError(f"expected one origin per window, shape ({xs.shape[0]},), got {origins.shape}")
     return origins.astype(np.float64)[:, None] + steps
+
+
+def fault_steps(width: int, start: int, length: int | None, algorithm: str) -> slice:
+    """The steps of a window that a fault covers.
+
+    A fault that would leave the window is refused rather than cut: the ledger
+    records ``start`` and ``length``, and they are the label of the fault.
+
+    Args:
+        width: Number of steps of the window.
+        start: First step of the fault; a negative value counts from the end.
+        length: Number of steps, or ``None`` up to the end of the window.
+        algorithm: The algorithm name, for the error message.
+
+    Returns:
+        The slice of the steps, with a non-negative start.
+
+    Raises:
+        ValueError: If the fault does not hold in the window, or has no step.
+    """
+    first = start + width if start < 0 else start
+    end = width if length is None else first + length
+    if not 0 <= first < end <= width:
+        raise ValueError(f"{algorithm}: start {start} and length {length} do not fit in a window of {width} steps")
+    return slice(first, end)

@@ -44,3 +44,10 @@ operations:
       type: jitter
       sigma: 0.3
       seed: 0
+    - name: stuck_sensor  # the last day repeats one reading
+      type: hold
+      start: -24
+    - name: lost_signal  # 6 hours logged as 0
+      type: dropout
+      start: 48
+      length: 6

@@ -9,8 +9,10 @@ contract.
 from kcai_data_sampling_timeseries.api.transformations.add_sinusoid import AddSinusoid
 from kcai_data_sampling_timeseries.api.transformations.colored_noise import ColoredNoise
 from kcai_data_sampling_timeseries.api.transformations.drift import Drift
+from kcai_data_sampling_timeseries.api.transformations.dropout import Dropout
 from kcai_data_sampling_timeseries.api.transformations.garch_noise import GarchNoise
 from kcai_data_sampling_timeseries.api.transformations.high_pass import HighPass
+from kcai_data_sampling_timeseries.api.transformations.hold import Hold
 from kcai_data_sampling_timeseries.api.transformations.impulse_noise import ImpulseNoise
 from kcai_data_sampling_timeseries.api.transformations.jitter import Jitter
 from kcai_data_sampling_timeseries.api.transformations.level_shift import LevelShift
@@ -21,8 +23,10 @@ __all__ = [
     "AddSinusoid",
     "ColoredNoise",
     "Drift",
+    "Dropout",
     "GarchNoise",
     "HighPass",
+    "Hold",
     "ImpulseNoise",
     "Jitter",
     "LevelShift",

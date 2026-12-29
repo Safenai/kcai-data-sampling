@@ -17,12 +17,15 @@ key per channel of a series
 per window.
 """
 
+import dataclasses
 import hashlib
 import json
+from typing import Any
 
 from kcai_data_sampling_core.api.selection import Batch
 from kcai_data_sampling_core.api.unary import UnaryTransformation
 import numpy as np
+import pyarrow as pa
 from pydantic import BaseModel, ConfigDict, Field
 from typing_extensions import override
 
@@ -114,18 +117,85 @@ def source_channels(batch: Batch) -> list[list[int]]:
     return channels
 
 
+def channel_positions(batch: Batch, channels: list[int]) -> np.ndarray:
+    """Where each window holds the channels to transform.
+
+    Args:
+        batch: Windows ``(B, W, C)`` with their key columns.
+        channels: Indices in the series.
+
+    Returns:
+        Per window, the position in the window of each channel, shape
+        ``(B, len(channels))``.
+
+    Raises:
+        ValueError: If a window does not hold one of the channels.
+    """
+    held = source_channels(batch)
+    missing = sorted({c for window in held for c in channels if c not in window})
+    if missing:
+        raise ValueError(f"channels {missing} are not in the window, which holds {held[0]}")
+    return np.array([[window.index(c) for c in channels] for window in held], dtype=np.int64).reshape(-1, len(channels))
+
+
 class TimeSeriesTransformation(UnaryTransformation):
     """A unary transformation of ``(B, W, C)`` windows, with declared properties.
 
     Sets the :class:`TimeSeriesProperties` schema; each algorithm fills
     ``properties``. An algorithm whose time depends on the window's position
     takes a ``clock`` parameter and implements :meth:`apply_at`.
+
+    Every algorithm takes ``channels``. The base hands the algorithm these
+    channels only, so ``apply`` keeps transforming every channel it receives.
     """
 
     Properties = TimeSeriesProperties
 
     @override
+    def resolve(self, given: dict[str, Any]) -> dict[str, Any]:
+        """Complete the parameters; ``channels`` is recorded only when it is given.
+
+        Without it, the parameters are those of a configuration that does not
+        know it, and so are the ids and the draws, which are keyed by them.
+
+        Args:
+            given: The raw parameters from the config.
+
+        Returns:
+            The parameters, without ``channels`` when it is ``None``.
+        """
+        params = super().resolve(given)
+        if params.get("channels") is None:
+            params.pop("channels", None)
+        return params
+
+    @override
     def apply_batch(self, batch: Batch) -> np.ndarray:
+        """Transform the chosen channels of each window, and keep the others.
+
+        Args:
+            batch: The decoded window batch.
+
+        Returns:
+            The transformed stack ``(B, W, C)``.
+        """
+        channels = self.params.get("channels")
+        if channels is None:
+            return self._apply_windows(batch)
+        positions = channel_positions(batch, channels)[:, None, :]
+        columns = batch.columns
+        if "source_channels" in columns.column_names:
+            columns = columns.drop_columns(["source_channels"])
+        chosen = dataclasses.replace(
+            batch,
+            data=np.take_along_axis(batch.data, positions, axis=2),
+            columns=columns.append_column("source_channels", pa.array([channels] * len(batch), pa.list_(pa.int64()))),
+        )
+        out = batch.data.copy()
+        np.put_along_axis(out, positions, self._apply_windows(chosen), axis=2)
+        return out
+
+    def _apply_windows(self, batch: Batch) -> np.ndarray:
         """Call :meth:`apply_at` with each window's position on the chosen clock.
 
         On the series clock, a stochastic algorithm is called through
@@ -155,8 +225,9 @@ class TimeSeriesTransformation(UnaryTransformation):
         read the same positional stream; another series, channel, seed or
         parameter value (a swept variant) gets another. The channel is its
         index in the series, so its noise does not depend on which other
-        channels were selected. The parameters include ``clock``, so these
-        keys never coincide with a ``clock: window`` draw.
+        channels were selected, by the loader or by ``channels``. The
+        parameters include ``clock``, so these keys never coincide with a
+        ``clock: window`` draw.
 
         Args:
             series: Each window's ``series_id``.
@@ -167,7 +238,8 @@ class TimeSeriesTransformation(UnaryTransformation):
             Per window, one Philox key per channel, in ``[0, 2**128)``.
         """
         assert self.seed is not None
-        params_key = json.dumps(self.params, sort_keys=True, default=str)
+        params = {name: value for name, value in self.params.items() if name != "channels"}
+        params_key = json.dumps(params, sort_keys=True, default=str)
         windows = [(s, tuple(window)) for s, window in zip(series, channels, strict=True)]
         keys = {
             (s, window): [

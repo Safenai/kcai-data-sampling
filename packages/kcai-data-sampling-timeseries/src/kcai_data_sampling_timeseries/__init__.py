@@ -1,7 +1,7 @@
 """No-model time-series transformations.
 
 Ships the time-series algorithm set (``low_pass``, ``high_pass``, ``add_sinusoid``, ``jitter``,
-``drift``, ``level_shift``, ``colored_noise``,
+``drift``, ``level_shift``, ``hold``, ``dropout``, ``colored_noise``,
 ``ou_noise``, ``garch_noise``, ``impulse_noise``): the math
 functions under ``transformations/`` and the transformation classes under
 ``api/transformations/``, plus the ``TimeSeriesBatch`` specialization under
