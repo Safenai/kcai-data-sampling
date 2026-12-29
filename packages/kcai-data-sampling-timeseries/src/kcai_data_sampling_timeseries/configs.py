@@ -351,3 +351,77 @@ class JitterTransformationConfig(TransformationConfig):
         """
         self._check_parameter_bounds("sigma", minimum=0)
         return self
+
+
+class HoldTransformationConfig(TransformationConfig):
+    """Configuration of the ``hold`` transformation.
+
+    Attributes:
+        start: First frozen step, or a sweep; a negative value counts from the
+            end of the window. The step before it holds the repeated value.
+        length: Number of frozen steps, ``>= 1``, or a sweep; ``None``
+            (default) freezes up to the end of the window.
+    """
+
+    type: Literal["hold"] = "hold"
+    start: int | SweepConfig = Field(
+        description="First step of the fault; negative: counted from the window end. A SweepConfig expands it.",
+    )
+    length: int | SweepConfig | None = Field(
+        default=None,
+        description="Number of steps, >= 1; null goes to the end of the window. A SweepConfig expands it.",
+    )
+
+    @model_validator(mode="after")
+    def _parameter_bounds(self) -> Self:
+        """Enforce the length range on the value or the sweep.
+
+        Returns:
+            The validated config.
+
+        Raises:
+            ValueError: If ``length`` goes below 1.
+        """
+        if self.length is not None:
+            self._check_parameter_bounds("length", minimum=1)
+        return self
+
+
+class DropoutTransformationConfig(TransformationConfig):
+    """Configuration of the ``dropout`` transformation.
+
+    Attributes:
+        start: First lost step, or a sweep; a negative value counts from the
+            end of the window.
+        length: Number of lost steps, ``>= 1``, or a sweep; ``None`` (default)
+            loses the signal up to the end of the window.
+        value: Value written during the loss, in the units of the signal
+            (default 0), or a sweep.
+    """
+
+    type: Literal["dropout"] = "dropout"
+    start: int | SweepConfig = Field(
+        description="First step of the fault; negative: counted from the window end. A SweepConfig expands it.",
+    )
+    length: int | SweepConfig | None = Field(
+        default=None,
+        description="Number of steps, >= 1; null goes to the end of the window. A SweepConfig expands it.",
+    )
+    value: float | SweepConfig = Field(
+        default=0.0,
+        description="Value written during the loss, in signal units; a SweepConfig expands it.",
+    )
+
+    @model_validator(mode="after")
+    def _parameter_bounds(self) -> Self:
+        """Enforce the length range on the value or the sweep.
+
+        Returns:
+            The validated config.
+
+        Raises:
+            ValueError: If ``length`` goes below 1.
+        """
+        if self.length is not None:
+            self._check_parameter_bounds("length", minimum=1)
+        return self

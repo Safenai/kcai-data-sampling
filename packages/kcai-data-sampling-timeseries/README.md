@@ -86,9 +86,20 @@ each other.
   `clock: series`, `t` counts on the series clock instead (see below), and it
   is window-consistent.
 - `level_shift` — add `offset` to every step and every channel: the whole
-  window moves (a sensor or calibration bias). No position parameter: like
-  every transformation here, it acts on the whole window. Deterministic, not
+  window moves (a sensor or calibration bias). No position parameter: it acts
+  on the whole window. Deterministic, not
   reversible. Pointwise dependence. Window-consistent.
+- Two **faults with a position**, `start` and `length` in steps. A negative
+  `start` counts from the end of the window; without `length`, the fault goes on
+  up to the end. A fault that does not fit in the window is refused, not cut:
+  its position and length are its label. Deterministic, not reversible. Not
+  window-consistent: the position counts from each window's first step.
+  - `hold` — repeat the value of the step before `start` (a stuck sensor, or a
+    source that sends its last value again). The first step of the window has no
+    earlier value, so it cannot be frozen. Causal dependence.
+  - `dropout` — write `value` (default 0) in place of the signal (a loss of
+    signal, as a source writes it). The steps stay: the window keeps its shape.
+    Pointwise dependence.
 - Four **time-series noises**, correlated in time unlike `jitter`. Each is
   stochastic (requires a `seed`, one generator per window), not reversible,
   and takes a `mode`: `additive` (`x + n`, default, noise in signal units) or
@@ -112,7 +123,7 @@ each other.
   `(time, channel)`, no value range (a signal is unbounded, so outputs are
   neither clipped nor refused on range), and arrow-native source columns.
 
-Ten methods, as examples of the slot rather than a catalogue.
+Twelve methods, as examples of the slot rather than a catalogue.
 
 Every method transforms **every channel** of the windows it receives, with the
 same parameters. Which channels a window holds is decided upstream, by the data
@@ -313,7 +324,7 @@ one-week windows:
 
 | Config | What it generates | Outputs |
 | --- | --- | --- |
-| `ett-procedural.yaml` | `low_pass` at three cutoffs, `high_pass`, a 6-hour `add_sinusoid`, `jitter`; a window every half week | 2,472 |
+| `ett-procedural.yaml` | `low_pass` at three cutoffs, `high_pass`, a 6-hour `add_sinusoid`, `jitter`, `hold`, `dropout`; a window every half week | 3,296 |
 | `ett-noises.yaml` | the four time-series noises, `colored_noise`, `ou_noise`, `garch_noise`, `impulse_noise` | 5,752 |
 | `ett-forecasting.yaml` | degraded histories: `jitter` and `low_pass`, swept | 11,504 |
 | `ett-anomaly.yaml` | harmless variability and faults, swept | 60,396 |

@@ -43,16 +43,18 @@ ALL_ALGORITHMS = {
     "jitter",
     "drift",
     "level_shift",
+    "hold",
+    "dropout",
     "colored_noise",
     "ou_noise",
     "garch_noise",
     "impulse_noise",
 }
 EXPECTED_BY_CONFIG = {
-    "procedural": {"low_pass", "high_pass", "add_sinusoid", "jitter"},
+    "procedural": {"low_pass", "high_pass", "add_sinusoid", "jitter", "hold", "dropout"},
     "forecasting": {"jitter", "low_pass"},
     "noises": {"colored_noise", "ou_noise", "garch_noise", "impulse_noise"},
-    "anomaly": ALL_ALGORITHMS - {"high_pass"},
+    "anomaly": ALL_ALGORITHMS - {"high_pass", "hold", "dropout"},
 }
 
 

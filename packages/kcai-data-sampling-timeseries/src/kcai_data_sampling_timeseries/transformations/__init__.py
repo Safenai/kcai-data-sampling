@@ -10,8 +10,10 @@ the unary contract live in ``kcai_data_sampling_timeseries.api.transformations``
 from kcai_data_sampling_timeseries.transformations.add_sinusoid import add_sinusoid
 from kcai_data_sampling_timeseries.transformations.colored_noise import colored_noise
 from kcai_data_sampling_timeseries.transformations.drift import drift
+from kcai_data_sampling_timeseries.transformations.dropout import dropout
 from kcai_data_sampling_timeseries.transformations.garch_noise import garch_noise
 from kcai_data_sampling_timeseries.transformations.high_pass import high_pass
+from kcai_data_sampling_timeseries.transformations.hold import hold
 from kcai_data_sampling_timeseries.transformations.impulse_noise import impulse_noise
 from kcai_data_sampling_timeseries.transformations.jitter import jitter
 from kcai_data_sampling_timeseries.transformations.level_shift import level_shift
@@ -22,8 +24,10 @@ __all__ = [
     "add_sinusoid",
     "colored_noise",
     "drift",
+    "dropout",
     "garch_noise",
     "high_pass",
+    "hold",
     "impulse_noise",
     "jitter",
     "level_shift",
