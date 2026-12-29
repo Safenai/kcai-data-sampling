@@ -277,8 +277,9 @@ is the series id). Everything a window holds is defined in one function,
 `channels` (optional) keeps only the listed channels of each series, in that
 order: the window is `(W, len(channels))`, so a transformation only ever sees
 the selected channels. Which channels form the sample is a choice of the data
-selection, not of the transformation; to transform two channels with different
-parameters, declare two loaders, one per channel. A series that lacks a listed
+selection, not of the transformation. To transform two channels with different
+parameters, declare two loaders, one per channel; or, when the window must keep
+both, list each one in the `channels` of its transformation. A series that lacks a listed
 channel is a failed row. A window's id is opaque,
 a 12-hex hash of `(series, start, end)`: the same window has the same id in
 both modes. A batch is `(B, W, C)` float64 with axes `(time, channel)` and no

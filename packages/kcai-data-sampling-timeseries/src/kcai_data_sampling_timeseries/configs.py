@@ -15,13 +15,52 @@ from typing import Literal, Self
 
 from kcai_data_sampling_core.models.config import TransformationConfig
 from kcai_data_sampling_core.models.sweep import SweepConfig
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 #: The highest frequency a sampled signal represents, in cycles per step.
 NYQUIST = 0.5
 
 
-class LowPassTransformationConfig(TransformationConfig):
+class TimeSeriesTransformationConfig(TransformationConfig):
+    """Base configuration of the time-series transformations.
+
+    Attributes:
+        channels: The channels to transform, as indices in the series, like
+            the loader's ``channels``; the others come out unchanged.
+            ``None`` (default) transforms every channel of the window.
+    """
+
+    channels: list[int] | None = Field(
+        default=None,
+        min_length=1,
+        description="Channels to transform, as indices in the series; null transforms every channel of the window.",
+    )
+
+    @field_validator("channels")
+    @classmethod
+    def _distinct_channels(cls, channels: list[int] | None) -> list[int] | None:
+        """Refuse a negative or repeated channel, and put the channels in order.
+
+        The order changes nothing in the output, so two configurations that
+        list the same channels give the same outputs, with the same ids.
+
+        Args:
+            channels: The channels of the configuration.
+
+        Returns:
+            The channels in increasing order, or ``None``.
+
+        Raises:
+            ValueError: If a channel is negative or listed twice.
+        """
+        if channels is None:
+            return None
+        if min(channels) < 0 or len(set(channels)) < len(channels):
+            raise ValueError(f"channels must be distinct and >= 0, got {channels}")
+        return sorted(channels)
+
+
+class LowPassTransformationConfig(TimeSeriesTransformationConfig):
     """Configuration of the ``low_pass`` transformation.
 
     Attributes:
@@ -48,7 +87,7 @@ class LowPassTransformationConfig(TransformationConfig):
         return self
 
 
-class HighPassTransformationConfig(TransformationConfig):
+class HighPassTransformationConfig(TimeSeriesTransformationConfig):
     """Configuration of the ``high_pass`` transformation.
 
     Attributes:
@@ -76,7 +115,7 @@ class HighPassTransformationConfig(TransformationConfig):
         return self
 
 
-class AddSinusoidTransformationConfig(TransformationConfig):
+class AddSinusoidTransformationConfig(TimeSeriesTransformationConfig):
     """Configuration of the ``add_sinusoid`` transformation.
 
     Attributes:
@@ -123,7 +162,7 @@ class AddSinusoidTransformationConfig(TransformationConfig):
         return self
 
 
-class DriftTransformationConfig(TransformationConfig):
+class DriftTransformationConfig(TimeSeriesTransformationConfig):
     """Configuration of the ``drift`` transformation.
 
     Attributes:
@@ -144,7 +183,7 @@ class DriftTransformationConfig(TransformationConfig):
     )
 
 
-class LevelShiftTransformationConfig(TransformationConfig):
+class LevelShiftTransformationConfig(TimeSeriesTransformationConfig):
     """Configuration of the ``level_shift`` transformation.
 
     The offset applies to the whole window: there is no position parameter.
@@ -165,7 +204,7 @@ def _upper(value: "float | SweepConfig") -> float:
     return value.bounds[1] if isinstance(value, SweepConfig) else value
 
 
-class ColoredNoiseTransformationConfig(TransformationConfig):
+class ColoredNoiseTransformationConfig(TimeSeriesTransformationConfig):
     """Configuration of the ``colored_noise`` transformation.
 
     Attributes:
@@ -201,7 +240,7 @@ class ColoredNoiseTransformationConfig(TransformationConfig):
         return self
 
 
-class OUNoiseTransformationConfig(TransformationConfig):
+class OUNoiseTransformationConfig(TimeSeriesTransformationConfig):
     """Configuration of the ``ou_noise`` (Ornstein-Uhlenbeck) transformation.
 
     Attributes:
@@ -233,7 +272,7 @@ class OUNoiseTransformationConfig(TransformationConfig):
         return self
 
 
-class GarchNoiseTransformationConfig(TransformationConfig):
+class GarchNoiseTransformationConfig(TimeSeriesTransformationConfig):
     """Configuration of the ``garch_noise`` (GARCH(1,1)) transformation.
 
     Attributes:
@@ -276,7 +315,7 @@ class GarchNoiseTransformationConfig(TransformationConfig):
         return self
 
 
-class ImpulseNoiseTransformationConfig(TransformationConfig):
+class ImpulseNoiseTransformationConfig(TimeSeriesTransformationConfig):
     """Configuration of the ``impulse_noise`` (spikes, salt and pepper) transformation.
 
     Attributes:
@@ -318,7 +357,7 @@ class ImpulseNoiseTransformationConfig(TransformationConfig):
         return self
 
 
-class JitterTransformationConfig(TransformationConfig):
+class JitterTransformationConfig(TimeSeriesTransformationConfig):
     """Configuration of the ``jitter`` transformation.
 
     Attributes:
@@ -353,7 +392,7 @@ class JitterTransformationConfig(TransformationConfig):
         return self
 
 
-class HoldTransformationConfig(TransformationConfig):
+class HoldTransformationConfig(TimeSeriesTransformationConfig):
     """Configuration of the ``hold`` transformation.
 
     Attributes:
@@ -387,7 +426,7 @@ class HoldTransformationConfig(TransformationConfig):
         return self
 
 
-class DropoutTransformationConfig(TransformationConfig):
+class DropoutTransformationConfig(TimeSeriesTransformationConfig):
     """Configuration of the ``dropout`` transformation.
 
     Attributes:

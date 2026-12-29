@@ -179,7 +179,7 @@ same shape and value range as the input.
 | --- | --- | --- |
 | series | one whole recording: T steps over C channels, one row of the input table | the data |
 | window | W consecutive steps of one series, over its selected channels: one sample, `(W, C)` | the data selection |
-| channels | which channels of the series a window holds; a transformation transforms every channel it receives | the data selection |
+| channels | which channels of the series a window holds; a transformation transforms every channel, or those its `channels` lists | the data selection |
 
 A window is one sample, not a set of linked samples: the link between its steps
 is internal, like the link between the channels of an RGB image. Its axes are

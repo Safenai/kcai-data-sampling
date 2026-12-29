@@ -125,11 +125,25 @@ each other.
 
 Twelve methods, as examples of the slot rather than a catalogue.
 
-Every method transforms **every channel** of the windows it receives, with the
-same parameters. Which channels a window holds is decided upstream, by the data
+By default, a method transforms **every channel** of the window, with the same
+parameters. Which channels a window holds is decided upstream, by the data
 selection: the `timeseries_parquet` loader's `channels` keeps the listed ones.
-Parameters are in the units of the signal, so select the channels whose units
-fit them.
+
+Parameters are in the units of the signal. When the channels of a window have
+different units, `channels` gives the ones to transform, as indices in the
+series; the others come out unchanged, so the window keeps all its channels:
+
+```yaml
+    - name: position_noise
+      type: jitter
+      sigma: 15.0  # metres
+      channels: [0, 1]  # x and y; speed and course are not touched
+      seed: 0
+```
+
+A channel that the window does not hold is refused. `channels` is recorded in
+the ledger's `params` only when it is given, so the ids and the draws of the
+configurations without it do not change.
 
 ## Frequencies are in cycles per step
 
